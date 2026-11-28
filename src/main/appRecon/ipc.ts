@@ -13,6 +13,8 @@ import { readPreviousRecording, readRecordingRecord } from './recordingRecord'
 import { describeVideo, platformOf } from './description'
 import { ReviseCancelled, editIsEmpty, interpretRevision, needsRerecord, reviseRecording, revisionOf } from './revise'
 import { readStyle, youtubeReadiness } from './style'
+import { REHEARSAL_ANSWERS, type RehearsalAnswer, type RehearsalBoard, type RehearsalPause } from '../../shared/rehearsal'
+import { Pauser } from './rehearsal/pauser'
 import { RunCancelled, runAppRecording, type MediaTools, type RunHooks, type RunInput, type RunOutput } from './run'
 import { meter, readProjectUsage, type ProjectUsage } from '../usage/meter'
 import type { AppReconStore } from './store'
@@ -27,6 +29,8 @@ export interface AppReconIpcDeps {
   setBusy: (busy: boolean) => void
   /** whether the AI writer and voice may be used on this account, and if not, why */
   ai: () => { available: boolean; reason?: string }
+  /** true when starting AI work counts as one of the plan's videos (a rehearsal then runs without AI) */
+  aiCountsAsVideo?: () => boolean
   providers: () => { chat: LLMProvider | null; speech: SpeechProvider | null }
   /** runs work that calls AI models as one AI video of the person's plan */
   aiJob: <T>(projectKey: string, title: string, fn: () => Promise<T>) => Promise<T>
@@ -54,6 +58,8 @@ interface StartOptions {
   platform?: PlatformId
   /** the video this one changes, and the summary shown under it */
   parent?: { runId: string; revision: RecordingRevision }
+  /** try the steps in a visible browser, waiting for the person where one fails; no video is made */
+  rehearse?: boolean
 }
 
 const DOC_EXT =new Set(['.txt', '.md', '.markdown', '.csv', '.json'])
@@ -61,7 +67,7 @@ const MAX_DOC = 200 * 1024
 
 export function registerAppReconIpc(d: AppReconIpcDeps): void {
   const runner = d.runner ?? runAppRecording
-  let current: { runId: string; appId: string; abort: AbortController; handoff?: () => void; review?: (edits: ReviewEdits | null) => void; decide?: (answers: DecisionAnswer[] | null) => void; control: { takeover: boolean } } | null = null
+  let current: { runId: string; appId: string; abort: AbortController; handoff?: () => void; review?: (edits: ReviewEdits | null) => void; decide?: (answers: DecisionAnswer[] | null) => void; control: { takeover: boolean }; rehearsal?: { pauser: Pauser; board: RehearsalBoard | null; pause: RehearsalPause | null } } | null = null
   const fail = (err: unknown) => ({ ok: false as const, error: String((err as Error)?.message ?? err) })
   const send = (e: RunEvent) => d.emit('apprec:event', e)
   const notify = (title: string, body: string) => {
@@ -77,7 +83,7 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
     runs: d.store.runs(),
     ai: d.ai(),
     youtube: youtubeReadiness(d.ai(), !!d.gemini?.()),
-    current: current ? { runId: current.runId, appId: current.appId } : null
+    current: current ? { runId: current.runId, appId: current.appId, ...(current.rehearsal ? { rehearsal: { board: current.rehearsal.board, pause: current.rehearsal.pause } } : {}) } : null
   }))
 
   ipcMain.handle('apprec:save', (_e, raw: unknown) => {
@@ -161,6 +167,14 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
 
   ipcMain.handle('apprec:start', (_e, id: unknown, opts?: unknown) => startRun(id, { reuse: !!(opts && typeof opts === 'object' && (opts as { reuse?: unknown }).reuse === true) }))
 
+  /** try the app's steps for real, without making a video */
+  ipcMain.handle('apprec:rehearse', (_e, id: unknown) => startRun(id, { rehearse: true }))
+
+  ipcMain.handle('apprec:rehearsalAnswer', (_e, pauseId: unknown, answer: unknown) => {
+    if (typeof pauseId !== 'string' || !REHEARSAL_ANSWERS.includes(answer as RehearsalAnswer)) return false
+    return current?.rehearsal?.pauser.answer(pauseId, answer as RehearsalAnswer) ?? false
+  })
+
   /** one full run: explore, plan, record, produce. Also how a typed change that alters what is filmed is made (the change is added to the brief). */
   async function startRun(id: unknown, o: StartOptions) {
     if (!isAppId(id)) return fail('Invalid app')
@@ -177,18 +191,36 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
       if (!existsSync(d.store.profileDir(id))) return fail('Press “Sign in once” first: sign in to the app in the window that opens, close it, then start the recording.')
     }
     const ai = d.ai()
-    const useAi = app.useAi && ai.available
+    const rehearse = o.rehearse === true
+    // a rehearsal must not spend one of the plan's videos: the person has made nothing yet
+    const noAiForRehearsal = rehearse && app.useAi && ai.available && !!d.aiCountsAsVideo?.()
+    const useAi = app.useAi && ai.available && !noAiForRehearsal
 
+    // rehearsals are not listed, so only the newest one of an app is kept
+    if (rehearse) {
+      for (const old of d.store.runs().filter((r) => r.appId === id && r.kind === 'rehearsal')) {
+        const dir = d.store.runDir(old.id)
+        const usage = readProjectUsage(dir)
+        rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
+        // what it cost stays in the totals
+        d.forgetRun?.(old.id, usage)
+      }
+    }
     const rec = d.store.newRun(id)
+    if (rehearse) {
+      rec.kind = 'rehearsal'
+      d.store.saveRun(rec)
+    }
     if (o.parent) {
       rec.parentRunId = o.parent.runId
       d.store.saveRun(rec)
     }
     const abort = new AbortController()
     const control = { takeover: false }
-    current = { runId: rec.id, appId: id, abort, control }
+    const pauser = rehearse ? new Pauser({ signal: abort.signal }) : null
+    current = { runId: rec.id, appId: id, abort, control, ...(pauser ? { rehearsal: { pauser, board: null, pause: null } } : {}) }
     d.setBusy(true)
-    send({ kind: 'started', runId: rec.id, appId: id })
+    send({ kind: 'started', runId: rec.id, appId: id, ...(rehearse ? { rehearsal: true } : {}) })
 
     const hooks: RunHooks = {
       progress: (stage, message) => {
@@ -214,11 +246,29 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
         })
     }
 
+    const rehearsalHooks: RunInput['rehearse'] = pauser
+      ? {
+          pauser,
+          board: (board) => {
+            if (current?.rehearsal) current.rehearsal.board = board
+            send({ kind: 'rehearsal', runId: rec.id, board })
+          },
+          pause: (pause) => {
+            const before = current?.rehearsal?.pause?.id
+            if (current?.rehearsal) current.rehearsal.pause = pause
+            send({ kind: 'rehearsal-pause', runId: rec.id, pause })
+            // told once per question, not each time its countdown starts again
+            if (pause && pause.id !== before && pause.mode === 'asking') notify('Your rehearsal needs you', pause.message)
+          }
+        }
+      : undefined
+
     // PARI: the agent asks the person about models and misses (or decides on autopilot), and reports every part it checks
     const pari: RunInput['pari'] = reuse
       ? undefined
       : {
-          mode: app.agentMode === 'autopilot' ? 'autopilot' : 'ask',
+          // a rehearsal makes nothing, so there are no model choices to ask about
+          mode: rehearse || app.agentMode === 'autopilot' ? 'autopilot' : 'ask',
           capabilities: d.capabilities?.() ?? { access: useAi ? 'plan' : 'programmatic', jobs: [], limits: [] },
           emit: (e) => d.emit('apprec:event', { ...e, runId: rec.id }),
           decide: (requests: DecisionRequest[]) =>
@@ -248,13 +298,14 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
       depth: app.depth,
       targetSec,
       platform: o.platform ?? app.platform,
-      reviewFirst: app.reviewFirst,
+      reviewFirst: rehearse ? false : app.reviewFirst,
+      rehearse: rehearsalHooks,
       brand: brandSourceOf(app.brandSource, !!app.brandId) === 'kit' && app.brandId ? (d.brand?.(app.brandId) ?? undefined) : undefined,
       siteBrand: brandSourceOf(app.brandSource, !!app.brandId) === 'site',
       signal: abort.signal,
       reuse: savedPlan ?? undefined,
       control,
-      media: { tools: useAi ? (d.media?.(rec.id) ?? null) : null, clips: app.aiMedia === true, music: app.aiMusic === true },
+      media: { tools: useAi && !rehearse ? (d.media?.(rec.id) ?? null) : null, clips: app.aiMedia === true, music: app.aiMusic === true },
       pari
     }
     let styleNotes: string[] = []
@@ -264,7 +315,7 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
       let look: RunInput['look']
       let musicMood: RunInput['musicMood']
       let styleDirection: RunInput['styleDirection']
-      if (app.styleImages.length || app.styleVideo || app.styleLinks?.length) {
+      if (!rehearse && (app.styleImages.length || app.styleVideo || app.styleLinks?.length)) {
         try {
           // a YouTube link is read by the AI, so it only runs when the AI is on for this video
           const st = await readStyle(app.styleImages, app.styleVideo, { links: app.styleLinks, guidance: app.styleNotes, gemini: useAi ? (d.gemini?.() ?? null) : null })
@@ -284,10 +335,12 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
       let record: RunRecord
       try {
         const out = useAi ? await d.aiJob(`ar-${rec.id}`, app.name, exec) : await exec()
+        const board = out.rehearsal?.board
         record = {
           ...rec,
           status: 'done',
           finishedAt: new Date().toISOString(),
+          ...(board ? { rehearsal: board } : {}),
           video: out.video,
           durationSec: out.durationSec,
           pages: out.pages,
@@ -303,9 +356,10 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
         }
         if (out.video) d.store.savePlan(id, out.plan)
         record.notes = [...record.notes, ...(out.brandNotes ?? []), ...(out.mediaNotes ?? []), ...styleNotes]
+        if (rehearse) record.notes = [...(board?.report ?? []), ...(noAiForRehearsal ? ['The AI helper was not used, so this rehearsal did not use one of your plan\u2019s videos.'] : [])]
         d.store.saveRun(record)
         send({ kind: 'done', runId: rec.id, run: record })
-        notify('Your app video is ready', app.name)
+        notify(rehearse ? 'Your rehearsal is finished' : 'Your app video is ready', app.name)
       } catch (err) {
         const cancelled = err instanceof RunCancelled || abort.signal.aborted
         record = { ...rec, status: cancelled ? 'cancelled' : 'failed', finishedAt: new Date().toISOString(), error: cancelled ? undefined : String((err as Error)?.message ?? err) }

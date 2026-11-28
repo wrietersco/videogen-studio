@@ -94,10 +94,20 @@ export interface ScriptOutcome {
   failure?: string
   /** every part left out, with the step it belonged to */
   skipped: Array<SkippedPart & { n: number; said: string }>
+  /** the selector of the control used last */
+  last?: string
 }
 
 /** a model that looks at the screen: told what the step says and the numbered controls, it names the one meant (null: none) */
 export type VisionPick = (req: { shot: Buffer; said: string; candidates: Array<{ i: number; text: string; kind: string; rect: Rect }> }) => Promise<number | null>
+
+/**
+ * Told about every control just before it is used (the rehearsal draws a ring round it and, for a press with a real effect,
+ * asks the person). `press`: the control is about to be pressed. false = do not use it.
+ */
+export type Aim = (target: { selector?: string; rect?: Rect; label: string; press: boolean }) => Promise<boolean>
+/** the reason given for a part the person said no to */
+const VETOED = 'you chose not to do it'
 
 export interface ScriptInput {
   page: Page
@@ -106,8 +116,12 @@ export interface ScriptInput {
   log: (m: string) => void
   signal?: AbortSignal
   vision?: VisionPick
+  /** called before each control is used (rehearsal) */
+  aim?: Aim
+  /** the control used just before these steps ("scroll near it"), when a script is performed a piece at a time */
+  last?: string
   /** a step that is a goal ("show how a customer books ...") has no clicks yet: this makes them from the page (null: it cannot) */
-  planGoal?: (req: { item: ScriptItem; page: Page; log: (m: string) => void }) => Promise<Atom[] | GoalPerformed | null>
+  planGoal?: (req: { item: ScriptItem; page: Page; log: (m: string) => void; aim?: Aim }) => Promise<Atom[] | GoalPerformed | null>
 }
 
 /**
@@ -308,7 +322,7 @@ export async function performScript(inp: ScriptInput): Promise<ScriptOutcome> {
   const results: ItemResult[] = []
   const skippedAll: ScriptOutcome['skipped'] = []
   let actions = 0
-  let last: string | undefined
+  let last: string | undefined = inp.last
   // the person's standing rules ("whenever a pop-up shows, close it") hold from the first action, not from the step that names them
   for (const w of inp.script.whenever ?? []) armWhenever(page, { condition: w.condition, action: w.then })
   const fail = (item: ScriptItem, why: string): ScriptOutcome => ({
@@ -336,7 +350,7 @@ export async function performScript(inp: ScriptInput): Promise<ScriptOutcome> {
       run.per[ai] = cur
       // the newer kinds (keys, drag, double-click, sliders, dates, scroll-until, whenever, pick) are performed by atomExec.ts
       if (isNewAtom(atom)) {
-        const res = await execNewAtom(atom, { page, gate, log: inp.log, relaxed, said: item.said, vision: inp.vision, last: run.last, locate: loc })
+        const res = await execNewAtom(atom, { page, gate, log: inp.log, relaxed, said: item.said, vision: inp.vision, last: run.last, locate: loc, aim: inp.aim })
         const tried = res.did > 0 && !res.verified
         const skips = [...res.skipped]
         // performed but the page did not show the expected effect: it is not claimed as done, and it is not recorded
@@ -381,6 +395,7 @@ export async function performScript(inp: ScriptInput): Promise<ScriptOutcome> {
           continue
         }
         cur.steps.push(...l.prep)
+        if (inp.aim && !(await inp.aim({ selector: found.selector, label: atom.option, press: true }))) { skip(`choosing "${atom.option}"`, VETOED); continue }
         const choices = await readChoices(page, found.selector)
         if (run.beforeText === undefined) run.beforeText = await textOf()
         let chosen = atom.option
@@ -563,7 +578,7 @@ export async function performScript(inp: ScriptInput): Promise<ScriptOutcome> {
     inp.log(`  step ${numberOf(item)}: ${item.said}`)
     // a goal has no clicks yet: they are made from the page when something can do that
     if (!item.atoms.length && item.goal && inp.planGoal) {
-      const planned = await inp.planGoal({ item, page, log: inp.log }).catch(() => null)
+      const planned = await inp.planGoal({ item, page, log: inp.log, aim: inp.aim }).catch(() => null)
       if (planned && !Array.isArray(planned)) {
         results.push(...planned.performed)
         skippedAll.push(...planned.skipped)
@@ -628,7 +643,11 @@ export async function performScript(inp: ScriptInput): Promise<ScriptOutcome> {
     const status: ItemResult['status'] = onlySays ? 'narrated' : !item.atoms.length ? 'not-done' : doneParts === 0 ? 'not-done' : doneParts === parts.length && !skipped.length ? 'done' : 'partial'
     results.push({ item, steps, areaText, picks: all.picks, beforeText: run.beforeText, skipped, seen: all.seen, parts, status, ...(unchanged ? { unchanged: true } : {}) })
   }
-  // how the steps went
+  return { results, actions, skipped: skippedAll, last, ...scriptStats(results) }
+}
+
+/** how the steps went */
+export function scriptStats(results: ItemResult[]): { stats: NonNullable<ScriptOutcome['stats']>; mostlyUnchanged: boolean } {
   // a goal worked out by the planner is several results with the same written number: it counts as the one step it was
   const byStep = new Map<number, ItemResult[]>()
   for (const r of results) if (r.status !== 'login' && r.status !== 'narrated') byStep.set(numberOf(r.item), [...(byStep.get(numberOf(r.item)) ?? []), r])
@@ -645,8 +664,7 @@ export async function performScript(inp: ScriptInput): Promise<ScriptOutcome> {
     unchanged: counted.filter((r) => r.unchanged).length,
     effective: counted.filter((r) => r.status === 'done' && !r.unchanged).length
   }
-  const mostlyUnchanged = stats.total > 0 && stats.effective * 2 < stats.total
-  return { results, actions, skipped: skippedAll, stats, mostlyUnchanged }
+  return { stats, mostlyUnchanged: stats.total > 0 && stats.effective * 2 < stats.total }
 }
 
 

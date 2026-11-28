@@ -72,6 +72,8 @@ export interface LaunchOptions {
   userDataDir: string
   /** false opens a normal window (a person has to sign in, or type a code) */
   headless?: boolean
+  /** a visible window is shrunk as a whole until the page fits on the screen (a person has to see and click all of it) */
+  fitToScreen?: boolean
   /** show pages as a phone does: mobile layout, touch, and a phone's user agent (tall films) */
   mobile?: boolean
   /** more command-line switches for the browser (tests map host names to a local server with them) */
@@ -117,7 +119,16 @@ export async function launch(opts: LaunchOptions): Promise<Browser> {
   const width = opts.width ?? FILM.width
   const height = opts.height ?? FILM.height
   const args = ['--hide-scrollbars', '--force-color-profile=srgb', '--font-render-hinting=none', '--no-first-run', '--disable-extensions', '--lang=en-US', '--disable-features=Translate,MediaRouter']
-  if (wantsWindow) args.push(...windowArgs(width, height))
+  let area = wantsWindow ? workArea() : undefined
+  if (wantsWindow && opts.fitToScreen && area) {
+    const k = Math.min(1, area.width / (width + CHROME_GUESS.w), area.height / (height + CHROME_GUESS.h))
+    if (k < 1) {
+      args.push(`--force-device-scale-factor=${(screenScale() * k).toFixed(3)}`)
+      // the screen, counted in the window's own (now smaller) units
+      area = { x: Math.round(area.x / k), y: Math.round(area.y / k), width: Math.floor(area.width / k), height: Math.floor(area.height / k) }
+    }
+  }
+  if (wantsWindow) args.push(...windowArgs(width, height, area))
   if (opts.extraArgs?.length) args.push(...opts.extraArgs)
   const browser = await puppeteer.launch({
     executablePath,
@@ -128,7 +139,7 @@ export async function launch(opts: LaunchOptions): Promise<Browser> {
     args
   })
   if (opts.mobile) phoneAgents.set(browser, phoneAgent(await browser.userAgent()))
-  if (wantsWindow) await fitWindow(browser, width, height)
+  if (wantsWindow) await fitWindow(browser, width, height, area)
   return browser
 }
 
@@ -167,9 +178,18 @@ function workArea(): { x: number; y: number; width: number; height: number } | u
   }
 }
 
+/** how many screen pixels the system draws for one unit */
+function screenScale(): number {
+  try {
+    return electron.screen?.getPrimaryDisplay().scaleFactor || 1
+  } catch {
+    return 1
+  }
+}
+
 /** first-pass launch args: a generous, centred window so the page starts at its true size */
-function windowArgs(width: number, height: number): string[] {
-  const b = windowBounds(width, height, CHROME_GUESS, workArea())
+function windowArgs(width: number, height: number, area = workArea()): string[] {
+  const b = windowBounds(width, height, CHROME_GUESS, area)
   return [`--window-position=${b.x},${b.y}`, `--window-size=${b.width},${b.height}`]
 }
 
@@ -178,12 +198,12 @@ function windowArgs(width: number, height: number): string[] {
  * measured from the window itself and the frame fitted exactly.
  * Cosmetic only — the recording captures the page, never the window.
  */
-async function fitWindow(browser: Browser, width: number, height: number): Promise<void> {
+async function fitWindow(browser: Browser, width: number, height: number, area = workArea()): Promise<void> {
   try {
     const page = (await browser.pages())[0]
     if (!page) return
     const chrome = await page.evaluate(() => ({ w: Math.max(0, window.outerWidth - window.innerWidth), h: Math.max(0, window.outerHeight - window.innerHeight) }))
-    const b = windowBounds(width, height, chrome, workArea())
+    const b = windowBounds(width, height, chrome, area)
     const client = await page.createCDPSession()
     const { windowId } = await client.send('Browser.getWindowForTarget')
     await client.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal', left: b.x, top: b.y, width: b.width, height: b.height } })

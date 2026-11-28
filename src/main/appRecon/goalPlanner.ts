@@ -4,7 +4,7 @@ import type { FilmPlan, PageSegment } from '@shared/agentBrief'
 import type { LLMProvider } from '../providers/types'
 import { scrubText } from './detect'
 import type { PolicyGate } from './policy'
-import { performScript, type ItemResult, type ScriptInput, type ScriptOutcome, type VisionPick } from './script'
+import { performScript, type Aim, type ItemResult, type ScriptInput, type ScriptOutcome, type VisionPick } from './script'
 import type { Atom, ScriptItem, StepScript } from './stepScript'
 import { buildAtom, bestSection, BASE_ACTIONS, describeAtom, tokens, type Capable, type ModelAction, type Rails } from './goalGuard'
 import { diffStudy, renderStudy, screenshotForModel, studyPage, type PageStudy, type StudyControl } from './goalStudy'
@@ -229,6 +229,8 @@ export interface GoalDeps {
   vision?: VisionPick
   log: (m: string) => void
   signal?: AbortSignal
+  /** rehearsal: told about every control before it is used (script.ts) */
+  aim?: Aim
   /** everything the person wrote for the video */
   brief: string
   secrets: string[]
@@ -500,7 +502,7 @@ export async function runGoal(goalItem: ScriptItem, deps: GoalDeps): Promise<Goa
       ...(first ? { explain } : {})
     }
     const before = study
-    const out = await performScript({ page: deps.page, gate: deps.gate, script: { items: [item], goal: '', source: 'plan', tone: [], whenever: [] }, log: deps.log, signal: deps.signal, vision: deps.vision })
+    const out = await performScript({ page: deps.page, gate: deps.gate, script: { items: [item], goal: '', source: 'plan', tone: [], whenever: [] }, log: deps.log, signal: deps.signal, vision: deps.vision, aim: deps.aim })
     if (out.failure) { finish(report.live >= 1 ? 'partial' : 'stopped', out.failure); break }
     const r = out.results[0]
     actions += out.actions
@@ -641,14 +643,14 @@ export interface GoalHookDeps {
  */
 export function goalPlanHook(deps: GoalHookDeps): { plan: NonNullable<ScriptInput['planGoal']>; reports: GoalReport[] } {
   const reports: GoalReport[] = []
-  const plan: NonNullable<ScriptInput['planGoal']> = async ({ item, page, log }) => {
+  const plan: NonNullable<ScriptInput['planGoal']> = async ({ item, page, log, aim }) => {
     // what the person's other steps say, so the goal does not redo the steps before it or do the steps after it
     const all = deps.script()?.items ?? []
     const at = all.findIndex((i) => i === item)
     const said = (i: ScriptItem): string => i.said.replace(/\s+/g, ' ').trim().slice(0, 140)
     const before = at < 0 ? [] : all.slice(0, at).filter((i) => !i.login)
     const after = at < 0 ? [] : all.slice(at + 1)
-    const g = await runGoal(item, { page, gate: deps.gate, chat: deps.chat, vision: deps.vision, log, signal: deps.signal, brief: deps.brief, secrets: deps.secrets, known: deps.known, caps: deps.caps, budget: deps.budget, around: { before: before.map(said), after: after.map(said) } })
+    const g = await runGoal(item, { page, gate: deps.gate, chat: deps.chat, vision: deps.vision, log, signal: deps.signal, aim, brief: deps.brief, secrets: deps.secrets, known: deps.known, caps: deps.caps, budget: deps.budget, around: { before: before.map(said), after: after.map(said) } })
     reports.push(g.report)
     return { performed: g.results, skipped: g.skipped, actions: g.actions }
   }

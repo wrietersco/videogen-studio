@@ -1,0 +1,451 @@
+import type { Atom } from '@shared/appRecon'
+import { moveStep, rollUp, type PauseMode, type RehearsalAnswer, type RehearsalBoard, type RehearsalPart, type RehearsalPause, type RehearsalStep, type StepStatus } from '../../../shared/rehearsal'
+import { scrubText } from '../detect'
+import { performScript, scriptStats, type Aim, type ItemResult, type ScriptInput, type ScriptOutcome } from '../script'
+import type { ScriptItem } from '../stepScript'
+import { realWorldEffect } from './effects'
+import { performPointed, picksNeeded, type Fixed } from './fix'
+import type { LivePage, Picked } from './live'
+import type { Pauser, Waited } from './pauser'
+
+/**
+ * The rehearsal: the person's steps, one action at a time, for real, in a browser they can see. Each action is carried
+ * out by the same engine that records (performScript). When one does not work, or we cannot tell that it did, the run
+ * waits on that spot for the person: point at the right thing, do it themselves, or skip it. No answer means skip.
+ * The run is never stopped by a step.
+ */
+
+export interface RehearsalHooks {
+  board: (board: RehearsalBoard) => void
+  pause: (pause: RehearsalPause | null) => void
+  pauser: Pauser
+}
+
+/** a step the person fixed: what Phase 2 will replay */
+export interface RehearsalFix {
+  step: number
+  asked: string
+  how: 'point' | 'manual'
+  picks: Picked[]
+  steps: ItemResult['steps']
+}
+
+export interface RehearsalDeps extends RehearsalHooks {
+  live: LivePage
+  /** replaceable for tests */
+  perform?: typeof performScript
+  fix?: typeof performPointed
+  secrets?: string[]
+}
+
+export type RehearseInput = Pick<ScriptInput, 'page' | 'gate' | 'script' | 'log' | 'signal' | 'vision' | 'planGoal'>
+
+export interface RehearsalResult {
+  outcome: ScriptOutcome
+  board: RehearsalBoard
+  fixes: RehearsalFix[]
+}
+
+/** what one action of a step turned out to be */
+interface Verdict {
+  status: 'done' | 'unsure' | 'failed'
+  why: string
+}
+
+const CLICKS = new Set<Atom['action']>(['click', 'dblclick', 'select', 'key', 'drag'])
+
+/** performed and verified, performed but nothing shows for it, or not done */
+export function judge(out: Pick<ScriptOutcome, 'results' | 'failure'>, atom: Atom | undefined): Verdict {
+  if (out.failure) return { status: 'failed', why: out.failure.replace(/^Step .*? could not be done, so no video was made: /s, '').replace(/ The page it was on:.*$/s, '') }
+  const r = out.results[0]
+  if (!r) return { status: 'failed', why: 'nothing was done' }
+  if (r.skipped.length) {
+    const why = r.skipped.map((s) => s.why).join('; ')
+    return { status: r.skipped.every((s) => /^it was tried/.test(s.why)) ? 'unsure' : 'failed', why }
+  }
+  const clicking = !!atom && (CLICKS.has(atom.action) || (atom.action === 'pick' && atom.verb !== 'hover'))
+  if (r.unchanged && clicking) return { status: 'unsure', why: 'I did it, but nothing on the screen changed' }
+  return { status: 'done', why: '' }
+}
+
+/** one action in plain words */
+export function actionWords(a: Atom): string {
+  switch (a.action) {
+    case 'open': return `Open ${a.url}`
+    case 'click': return `Click "${a.label}"`
+    case 'dblclick': return `Double-click "${a.label}"`
+    case 'select': return `Choose "${a.option}" in "${a.label}"`
+    case 'type': return `Type "${a.text}" into "${a.label}"`
+    case 'scroll': return `Scroll ${a.dir}`
+    case 'scrollto': return `Scroll to "${a.label}"`
+    case 'hover': return `Point at "${a.label}"`
+    case 'mark': return `${a.verb === 'hover' ? 'Point at' : 'Click'} the ${a.colours.join(', ')} ${a.noun} on the chart`.replace(/\s+/g, ' ')
+    case 'pick': return `Pick ${a.label}`
+    case 'key': return `Press ${a.label}`
+    case 'drag': return `Drag "${a.from}"${a.to ? ` to "${a.to}"` : ''}`
+    case 'slider': return `Move the "${a.label}" slider`
+    case 'date': return `Choose the date "${a.phrase}"`
+    case 'scrollUntil': return `Scroll until "${a.text}" shows`
+    case 'whenever': return `Whenever ${a.condition}: ${a.then}`
+    default: return 'Do this step'
+  }
+}
+
+const numberOf = (item: ScriptItem): number => item.written ?? item.n
+const ONLY_SAYS = (item: ScriptItem): boolean => !item.atoms.length && !item.goal && (!!item.narration || !!item.explain) && !item.unread.length
+
+export function boardFor(items: ScriptItem[]): RehearsalBoard {
+  const steps = items.map((item, i): RehearsalStep => {
+    const id = `s${i + 1}`
+    const part = (k: number, asked: string): RehearsalPart => ({ id: `${id}.${k + 1}`, asked, status: 'pending', did: '' })
+    const asks = item.login ? ['Sign in'] : [...item.atoms.map(actionWords), ...item.unread]
+    return { id, n: numberOf(item), asked: item.said, status: 'pending', did: '', parts: (asks.length ? asks : [item.goal ?? item.said]).map((a, k) => part(k, a)) }
+  })
+  return { steps, finished: false, report: [] }
+}
+
+class Cancelled extends Error {}
+
+export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): Promise<RehearsalResult> {
+  const perform = deps.perform ?? performScript
+  const fixer = deps.fix ?? performPointed
+  const { live, pauser } = deps
+  const clean = (t: string) => scrubText(t.replace(/\s+/g, ' ').trim(), { values: deps.secrets ?? [] }).slice(0, 260)
+  let board = boardFor(inp.script.items)
+  const results: ItemResult[] = []
+  const skippedAll: ScriptOutcome['skipped'] = []
+  const fixes: RehearsalFix[] = []
+  let actions = 0
+  let last: string | undefined
+  let pauses = 0
+  /** the part being worked on, and what the person answered about its effect */
+  let here: { stepId: string; partId: string; goal?: boolean; approved: Set<string>; declined: string | null } = { stepId: '', partId: '', approved: new Set(), declined: null }
+
+  const show = () => deps.board(board)
+  const move = (stepId: string, partId: string, to: StepStatus, did?: string) => {
+    board = moveStep(board, { stepId, partId }, to, did === undefined ? undefined : clean(did))
+    show()
+  }
+  const report = (line: string) => {
+    board = { ...board, report: [...board.report, clean(line)] }
+  }
+  const stopped = () => {
+    if (inp.signal?.aborted) throw new Cancelled()
+  }
+
+  /** asks before an action with a real effect; no answer is a no */
+  const confirm = async (label: string, word: string): Promise<boolean> => {
+    const id = `pause-${++pauses}`
+    const pause: RehearsalPause = { id, kind: 'confirm', mode: 'asking', stepId: here.stepId, partId: here.partId, status: 'running', deadline: 0, message: `I am about to press "${clean(label)}". This looks like it really does something ("${word}"). Should I do it?` }
+    await live.banner(`Waiting for your OK in VideoGen Studio before pressing "${clean(label)}"`)
+    const got = await pauser.wait({ id, accept: ['approve', 'skip'], onDeadline: (deadline) => deps.pause({ ...pause, deadline }) })
+    deps.pause(null)
+    await live.banner(null)
+    if (got.type === 'cancelled') throw new Cancelled()
+    return got.type === 'answer' && got.answer === 'approve'
+  }
+
+  const aim: Aim = async (t) => {
+    // a "no" holds for the rest of this action (so no other control is pressed in its place); in a goal, for that control
+    if (here.declined !== null && (!here.goal || here.declined === t.label)) return false
+    await live.ring(t)
+    const word = t.press ? realWorldEffect(t.label) : null
+    if (!word || here.approved.has(t.label)) return true
+    if (!(await confirm(t.label, word))) {
+      here.declined = t.label
+      return false
+    }
+    here.approved.add(t.label)
+    // the ring again, now that it is going to happen
+    await live.ring(t)
+    return true
+  }
+
+  const logged: string[] = []
+  const log = (m: string) => {
+    logged.push(m.trim())
+    inp.log(m)
+  }
+  /** the engine's own words for what it just did */
+  const didWords = (): string => logged.filter((l) => !/^(?:step \d|SKIPPED|part of the step|nothing changed|still nothing)/i.test(l)).slice(-2).join('; ')
+
+  interface Settled {
+    how: 'point' | 'manual' | 'skip' | 'keep'
+    fixed?: Fixed
+    /** what was pointed at for the fix */
+    picks?: Picked[]
+  }
+
+  /**
+   * Waits on a step that did not work (or that we are unsure of) until the person settles it, or the time runs out.
+   * Skipping an unsure step keeps what was done ("looks fine, carry on").
+   */
+  const hold = async (item: ScriptItem, atom: Atom | undefined, first: Verdict, did: string): Promise<Settled> => {
+    const { stepId, partId } = here
+    let verdict = first
+    let tried: Fixed | undefined
+    let triedOn: Picked[] = []
+    let mode: PauseMode = 'asking'
+    const picks: Picked[] = []
+    move(stepId, partId, verdict.status === 'done' ? 'unsure' : verdict.status, did || verdict.why)
+    const leave = async (r: Settled) => {
+      deps.pause(null)
+      await live.stopWatching()
+      await live.banner(null)
+      return r
+    }
+    const giveUp = async (timedOut: boolean): Promise<Settled> => {
+      const unanswered = timedOut ? ` Nobody answered within ${Math.round(pauser.timeoutMs / 1000)} seconds.` : ''
+      if (verdict.status === 'unsure') {
+        report(`Step ${numberOf(item)} ("${item.said.slice(0, 80)}"): not sure it worked (${verdict.why}), and it was left as it is.${unanswered}`)
+        return leave({ how: 'keep', ...(tried ? { fixed: tried, picks: triedOn } : {}) })
+      }
+      move(stepId, partId, 'skipped', `Skipped: ${verdict.why}.${unanswered}`)
+      report(`Step ${numberOf(item)} ("${item.said.slice(0, 80)}") was skipped: ${verdict.why}.${unanswered}`)
+      return leave({ how: 'skip' })
+    }
+    for (;;) {
+      stopped()
+      if (live.closed()) return giveUp(false)
+      const id = `pause-${++pauses}`
+      const second = atom?.action === 'drag' && picks.length === 1
+      const message =
+        mode === 'pointing'
+          ? second ? 'Now click, in the browser window, the place to drop it.' : atom?.action === 'drag' ? 'Click, in the browser window, the thing to drag.' : 'In the browser window, click the thing this step means. I will do the step on it.'
+          : mode === 'doing'
+            ? 'Do this step yourself in the browser window, then press Continue.'
+            : verdict.status === 'unsure' ? `I am not sure this worked: ${clean(verdict.why)}.` : `I could not do this: ${clean(verdict.why)}.`
+      const pause: RehearsalPause = { id, kind: 'problem', mode, stepId, partId, status: verdict.status === 'unsure' ? 'unsure' : 'failed', message, deadline: 0 }
+      await live.banner(mode === 'pointing' ? (second ? 'Click where to drop it' : 'Click the thing you meant') : mode === 'doing' ? 'Do the step yourself, then press Continue in VideoGen Studio' : 'Paused: choose what to do in VideoGen Studio')
+      if (mode === 'asking') await live.front()
+      const accept: RehearsalAnswer[] = mode === 'asking' ? ['point', 'doit', 'skip'] : mode === 'pointing' ? ['doit', 'skip'] : ['continue', 'point', 'skip']
+      const got: Waited<Picked> = await pauser.wait<Picked>({
+        id,
+        accept,
+        onDeadline: (deadline) => deps.pause({ ...pause, deadline }),
+        poll:
+          mode === 'asking'
+            ? undefined
+            : async () => {
+                const seen = await live.watch(mode === 'pointing')
+                return { active: seen.active, ...(seen.picked ? { event: seen.picked } : {}) }
+              }
+      })
+      if (got.type === 'cancelled') {
+        await leave({ how: 'skip' })
+        throw new Cancelled()
+      }
+      if (got.type === 'timeout') return giveUp(true)
+      if (got.type === 'answer') {
+        if (got.answer === 'skip') return giveUp(false)
+        if (got.answer === 'continue') {
+          move(stepId, partId, 'done', 'You did this yourself')
+          report(`Step ${numberOf(item)} ("${item.said.slice(0, 80)}"): you did it yourself.`)
+          return leave({ how: 'manual' })
+        }
+        await live.stopWatching()
+        picks.length = 0
+        mode = got.answer === 'point' ? 'pointing' : 'doing'
+        continue
+      }
+      // the person pointed at something
+      picks.push(got.value)
+      await live.stopWatching()
+      if (picks.length < picksNeeded(atom)) continue
+      deps.pause(null)
+      await live.banner(null)
+      move(stepId, partId, 'running', `Doing it on "${picks[0].label}"`)
+      here.declined = null
+      let fixed: Fixed
+      try {
+        fixed = await fixer({ page: inp.page, gate: inp.gate, log, aim }, atom, [...picks])
+      } catch (err) {
+        if (err instanceof Cancelled) throw err
+        fixed = { steps: [], did: '', changed: false, failed: String((err as Error)?.message ?? err).slice(0, 160) }
+      }
+      actions += fixed.failed ? 0 : 1
+      mode = 'asking'
+      triedOn = [...picks]
+      picks.length = 0
+      if (fixed.declined) {
+        verdict = { status: 'failed', why: 'you chose not to press it' }
+        move(stepId, partId, 'failed', fixed.did)
+        return giveUp(false)
+      }
+      if (fixed.failed) {
+        verdict = { status: 'failed', why: fixed.failed }
+        tried = undefined
+        move(stepId, partId, 'failed', fixed.failed)
+        continue
+      }
+      tried = fixed
+      if (!fixed.changed) {
+        verdict = { status: 'unsure', why: `${fixed.did}, but nothing on the screen changed` }
+        move(stepId, partId, 'unsure', verdict.why)
+        continue
+      }
+      move(stepId, partId, 'done', `${fixed.did} (you pointed at it)`)
+      report(`Step ${numberOf(item)} ("${item.said.slice(0, 80)}"): fixed by pointing — ${fixed.did}.`)
+      return leave({ how: 'point', fixed, picks: triedOn })
+    }
+  }
+
+  /** one call of the engine, with whatever goes wrong turned into a verdict */
+  const run = async (one: ScriptItem): Promise<ScriptOutcome> => {
+    try {
+      const out = await perform({ page: inp.page, gate: inp.gate, script: { items: [one], goal: '', source: inp.script.source, tone: [], whenever: inp.script.whenever ?? [] }, log, signal: inp.signal, vision: inp.vision, planGoal: inp.planGoal, aim, last })
+      stopped()
+      last = out.last ?? last
+      return out
+    } catch (err) {
+      if (err instanceof Cancelled || inp.signal?.aborted) throw new Cancelled()
+      return { results: [], actions: 0, skipped: [], failure: String((err as Error)?.message ?? err).slice(0, 200) }
+    }
+  }
+
+  const startPart = (stepId: string, partId: string) => {
+    here = { stepId, partId, approved: new Set(), declined: null }
+    logged.length = 0
+  }
+
+  /** a step written as clicks: one action at a time, so a fix happens exactly where it is needed */
+  const doActions = async (item: ScriptItem, step: RehearsalStep): Promise<ItemResult> => {
+    const pieces: ItemResult[] = []
+    const parts: ItemResult['parts'] = []
+    const skipped: ItemResult['skipped'] = []
+    const asks: Array<{ atom?: Atom; unread?: string }> = [...item.atoms.map((atom) => ({ atom })), ...item.unread.map((unread) => ({ unread }))]
+    for (const [k, { atom, unread }] of asks.entries()) {
+      stopped()
+      const partId = step.parts[k].id
+      startPart(step.id, partId)
+      if (live.closed()) {
+        move(step.id, partId, 'skipped', 'Skipped: the browser window was closed')
+        report(`Step ${numberOf(item)} ("${item.said.slice(0, 80)}") was skipped: the browser window was closed.`)
+        skipped.push({ what: step.parts[k].asked, why: 'the browser window was closed' })
+        if (atom) parts[k] = { done: false, verified: false, changed: false }
+        continue
+      }
+      move(step.id, partId, 'running')
+      let verdict: Verdict
+      let out: ScriptOutcome | null = null
+      if (atom) {
+        out = await run({ ...item, atoms: [atom], unread: [], goal: undefined, explain: undefined })
+        actions += out.actions
+        verdict = judge(out, atom)
+      } else verdict = { status: 'failed', why: `I did not understand "${unread}" as something to do on the page` }
+      const r = out?.results[0]
+      if (here.declined !== null) {
+        const why = `you chose not to press "${here.declined}"`
+        move(step.id, partId, 'skipped', `Skipped: ${why}`)
+        report(`Step ${numberOf(item)} ("${item.said.slice(0, 80)}") was skipped: ${why}, or nobody answered.`)
+        skipped.push({ what: step.parts[k].asked, why })
+        if (atom) parts[k] = { done: false, verified: false, changed: false }
+        continue
+      }
+      if (verdict.status === 'done') {
+        move(step.id, partId, 'done', didWords() || 'Done')
+        if (r) pieces.push(r)
+        if (atom) parts[k] = r?.parts[0] ?? { done: true, verified: true, changed: true }
+        continue
+      }
+      const settled = await hold(item, atom, verdict, verdict.status === 'unsure' ? didWords() : '')
+      if (settled.how === 'point' || settled.how === 'manual' || (settled.how === 'keep' && settled.fixed)) {
+        const steps = settled.fixed?.steps ?? []
+        fixes.push({ step: numberOf(item), asked: step.parts[k].asked, how: settled.how === 'manual' ? 'manual' : 'point', picks: settled.picks ?? [], steps })
+        pieces.push({ item, steps, areaText: r?.areaText ?? '', picks: [], skipped: [], seen: [], parts: [], status: 'done' })
+        if (atom) parts[k] = { done: true, verified: true, changed: true }
+        continue
+      }
+      // left as it was: what was done (an unsure click) stays, what was not done is a skipped part
+      if (settled.how === 'keep' && r) pieces.push(r)
+      const mine = r?.skipped.length ? r.skipped : settled.how === 'skip' ? [{ what: step.parts[k].asked, why: verdict.why }] : []
+      skipped.push(...mine)
+      if (atom) parts[k] = r?.parts[0] ?? { done: settled.how === 'keep', verified: false, changed: false }
+    }
+    // the pause to take in a result belongs at the end of the step only
+    const steps = pieces.flatMap((p, i) => (i < pieces.length - 1 && p.steps.at(-1)?.kind === 'wait' ? p.steps.slice(0, -1) : p.steps))
+    const done = parts.filter((p) => p?.done && p.verified).length
+    const status: ItemResult['status'] = done === 0 ? 'not-done' : done === parts.length && !skipped.length ? 'done' : 'partial'
+    return {
+      item,
+      steps,
+      areaText: pieces.at(-1)?.areaText ?? '',
+      picks: pieces.flatMap((p) => p.picks),
+      beforeText: pieces.find((p) => p.beforeText !== undefined)?.beforeText,
+      skipped,
+      seen: pieces.flatMap((p) => p.seen),
+      parts,
+      status,
+      ...(pieces.length && pieces.every((p) => p.unchanged) ? { unchanged: true } : {})
+    }
+  }
+
+  /** a goal ("show how a customer books"): the goal planner works it out on the page; what it could not do pauses once */
+  const doGoal = async (item: ScriptItem, step: RehearsalStep): Promise<void> => {
+    const firstId = step.parts[0].id
+    startPart(step.id, firstId)
+    here.goal = true
+    move(step.id, firstId, 'running', 'Working it out on the page')
+    const out = await run(item)
+    actions += out.actions
+    const made = out.results
+    const bad = made.filter((r) => r.status === 'not-done' || r.status === 'partial')
+    const failure = out.failure ? judge(out, undefined).why : !made.length ? 'nothing was done for it' : (bad.flatMap((r) => r.skipped.map((s) => s.why))[0] ?? (bad.length ? 'only part of it was done' : ''))
+    // what the planner did, one line each, in place of the single "working it out" part
+    const shown: RehearsalPart[] = made
+      .filter((r) => r.item.atoms.length)
+      .map((r, k) => ({ id: `${step.id}.g${k + 1}`, asked: r.item.atoms.map(actionWords).join(', then '), status: r.status === 'not-done' ? 'skipped' : r.status === 'partial' ? 'unsure' : 'done', did: clean(r.skipped.map((s) => s.why).join('; ') || 'Done') }))
+    const rest: RehearsalPart = { id: `${step.id}.rest`, asked: item.goal ?? item.said, status: 'running', did: '' }
+    const parts = failure ? [...shown, rest] : shown.length ? shown : [{ ...rest, status: 'done' as const, did: 'Nothing needed clicking' }]
+    board = { ...board, steps: board.steps.map((s) => (s.id === step.id ? { ...s, parts, status: rollUp(parts) } : s)) }
+    show()
+    results.push(...made)
+    skippedAll.push(...out.skipped)
+    if (!failure) return
+    here = { ...here, partId: rest.id }
+    const status = made.some((r) => r.status === 'done' || r.status === 'partial') ? 'unsure' : 'failed'
+    const settled = await hold(item, undefined, { status, why: failure }, '')
+    if (settled.fixed || settled.how === 'manual') {
+      const steps = settled.fixed?.steps ?? []
+      fixes.push({ step: numberOf(item), asked: item.said, how: settled.how === 'manual' ? 'manual' : 'point', picks: settled.picks ?? [], steps })
+      // the person's fix stands in for what the planner could not do
+      for (let k = results.length - 1; k >= 0; k--) if (results[k].status === 'not-done' && numberOf(results[k].item) === numberOf(item)) results.splice(k, 1)
+      results.push({ item: { ...item, goal: undefined }, steps, areaText: '', picks: [], skipped: [], seen: [], parts: [], status: 'done' })
+    } else if (!made.length) {
+      const skipped = [{ what: `the goal "${(item.goal ?? item.said).slice(0, 90)}"`, why: failure }]
+      results.push({ item, steps: [], areaText: '', picks: [], skipped, seen: [], parts: [], status: 'not-done' })
+      skippedAll.push({ ...skipped[0], n: numberOf(item), said: item.said })
+    }
+  }
+
+  show()
+  try {
+    for (const [i, item] of inp.script.items.entries()) {
+      stopped()
+      const step = board.steps[i]
+      if (item.login || ONLY_SAYS(item)) {
+        const did = item.login ? 'Signed in with the sign-in you set up' : 'Nothing to click: this is only said in the video'
+        move(step.id, step.parts[0].id, 'running')
+        move(step.id, step.parts[0].id, 'done', did)
+        results.push({ item, steps: [], areaText: '', picks: [], skipped: [], seen: [], parts: [], status: item.login ? 'login' : 'narrated' })
+        continue
+      }
+      inp.log(`  step ${numberOf(item)}: ${item.said}`)
+      if (!item.atoms.length && item.goal) {
+        await doGoal(item, step)
+        continue
+      }
+      // a step with nothing understood in it at all pauses like any other
+      const r = await doActions(item.atoms.length || item.unread.length ? item : { ...item, unread: [item.said] }, step)
+      results.push({ ...r, item })
+      for (const s of r.skipped) skippedAll.push({ ...s, n: numberOf(item), said: item.said })
+    }
+  } catch (err) {
+    if (!(err instanceof Cancelled)) throw err
+    deps.pause(null)
+    return { outcome: { results, actions, skipped: skippedAll, failure: 'Cancelled' }, board, fixes }
+  }
+  board = { ...board, finished: true }
+  show()
+  return { outcome: { results, actions, skipped: skippedAll, ...scriptStats(results) }, board, fixes }
+}

@@ -3,6 +3,7 @@
  * Plain data only, so it can cross the bridge and be saved as JSON.
  */
 
+import type { RehearsalBoard, RehearsalPause } from './rehearsal'
 import { MAX_STYLE_LINKS, parseYouTubeUrl } from './youtube'
 import { isPlatformId } from './shapes'
 import type { PlatformId } from './spec'
@@ -110,6 +111,10 @@ export interface RecordingRevision {
 }
 
 export interface RunRecord {
+  /** a rehearsal: the steps were tried in a browser and no video was made */
+  kind?: 'rehearsal'
+  /** how a rehearsal's steps went */
+  rehearsal?: RehearsalBoard
   id: string
   appId: string
   startedAt: string
@@ -150,7 +155,11 @@ export interface ReviewEdits {
 }
 
 export type RunEvent =
-  | { kind: 'started'; runId: string; appId: string }
+  | { kind: 'started'; runId: string; appId: string; rehearsal?: boolean }
+  /** a rehearsal's step list, each time a status changes */
+  | { kind: 'rehearsal'; runId: string; board: RehearsalBoard }
+  /** a rehearsal is waiting for the person (null: it no longer is) */
+  | { kind: 'rehearsal-pause'; runId: string; pause: RehearsalPause | null }
   | { kind: 'stage'; runId: string; stage: string; message: string }
   | { kind: 'log'; runId: string; message: string }
   | { kind: 'handoff'; runId: string; reason: string; message: string }

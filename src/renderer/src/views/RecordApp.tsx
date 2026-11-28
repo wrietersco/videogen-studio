@@ -12,6 +12,8 @@ import { MAX_STYLE_LINKS, parseYouTubeUrl } from '@shared/youtube'
 import type { AgentMode, CapabilityReport, DecisionRequest, FilmPlan, PariReport, SegmentCheck } from '@shared/agentBrief'
 import { DecisionPanel, PlanPanel, ReportPanel, autopilotLines } from './PariPanels'
 import { ReviseBox, RevisionSummary } from './MarketPanels'
+import { RehearsalPanel } from './RehearsalPanel'
+import type { RehearsalBoard, RehearsalPause } from '@shared/rehearsal'
 import { brandSourceOf, DEFAULT_CHECKS, DEPTH_LABELS, MAX_EXTRA_URLS, type AppChecks, type BrandSource, type Depth } from '@shared/appRecording'
 
 /**
@@ -98,6 +100,8 @@ interface Live {
   checks: Record<string, SegmentCheck>
   decide: DecisionRequest[] | null
   report: PariReport | null
+  /** set while (and after) a rehearsal: its step list and the question it is waiting on */
+  rehearsal?: { board: RehearsalBoard | null; pause: RehearsalPause | null }
 }
 
 export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => void }) {
@@ -121,7 +125,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
     setRuns(s.runs)
     setAi(s.ai)
     setYoutube(s.youtube ?? { ready: true })
-    if (s.current) setLive((l) => l ?? { runId: s.current!.runId, stage: 'explore', message: 'Running…', logs: [], handoff: null, review: null, result: null, plan: null, checks: {}, decide: null, report: null })
+    if (s.current) setLive((l) => l ?? { runId: s.current!.runId, stage: 'explore', message: 'Running…', logs: [], handoff: null, review: null, result: null, plan: null, checks: {}, decide: null, report: null, ...(s.current!.rehearsal ? { rehearsal: s.current!.rehearsal } : {}) })
     return s
   }, [])
 
@@ -136,7 +140,9 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
         if (e.auto) return setLive((l) => (l && l.runId === e.runId ? { ...l, logs: [...l.logs.slice(-40), ...autopilotLines(e.requests)] } : l))
         return setLive((l) => (l && l.runId === e.runId ? { ...l, decide: e.requests } : l))
       }
-      if (e.kind === 'started') setLive({ runId: e.runId, stage: 'explore', message: 'Starting…', logs: [], handoff: null, review: null, result: null, plan: null, checks: {}, decide: null, report: null })
+      if (e.kind === 'started') setLive({ runId: e.runId, stage: 'explore', message: 'Starting…', logs: [], handoff: null, review: null, result: null, plan: null, checks: {}, decide: null, report: null, ...(e.rehearsal ? { rehearsal: { board: null, pause: null } } : {}) })
+      else if (e.kind === 'rehearsal') setLive((l) => (l && l.runId === e.runId ? { ...l, rehearsal: { pause: l.rehearsal?.pause ?? null, board: e.board } } : l))
+      else if (e.kind === 'rehearsal-pause') setLive((l) => (l && l.runId === e.runId ? { ...l, rehearsal: { board: l.rehearsal?.board ?? null, pause: e.pause } } : l))
       else if (e.kind === 'stage') setLive((l) => (l && l.runId === e.runId ? { ...l, stage: e.stage, message: e.message } : l))
       else if (e.kind === 'log') setLive((l) => (l && l.runId === e.runId ? { ...l, logs: [...l.logs.slice(-40), e.message.trim()] } : l))
       else if (e.kind === 'handoff') setLive((l) => (l && l.runId === e.runId ? { ...l, handoff: e.message } : l))
@@ -224,13 +230,22 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
     if (!r.ok) setError(r.error)
   }
 
+  /** tries the steps for real in a browser window, without making a video */
+  const rehearse = async () => {
+    const app = await save()
+    if (!app) return
+    setLive(null)
+    const r = await api.appRec.rehearse(app.id)
+    if (!r.ok) setError(r.error)
+  }
+
   const attach = async () => {
     const r = await api.appRec.attach()
     if (r.ok) set('document', r.document)
     else if (!r.cancelled) setError(r.error)
   }
 
-  const myRuns = runs.filter((r) => r.appId === form.id)
+  const myRuns = runs.filter((r) => r.appId === form.id && r.kind !== 'rehearsal')
 
   return (
     <div className="page-bg h-full overflow-y-auto">
@@ -525,6 +540,9 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
           <button onClick={make} disabled={running || saving || !form.url.trim()} className="btn-primary !px-7 !py-3">
             🎥 Make my video
           </button>
+          <button onClick={rehearse} disabled={running || saving || !form.url.trim()} title="Tries your steps for real in a browser window, so you can fix the ones that fail. No video is made." className="btn-ghost !py-3">
+            🎭 Rehearse
+          </button>
           <button onClick={save} disabled={running || saving || !form.url.trim()} className="btn-ghost !py-3">
             💾 Save app
           </button>
@@ -545,7 +563,8 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
           )}
         </div>
 
-        {live && <RunPanel live={live} onRevise={revise} onClose={() => setLive(null)} onReviewAnswered={() => setLive((l) => (l ? { ...l, review: null } : l))} onDecided={() => setLive((l) => (l ? { ...l, decide: null } : l))} onHandoffDone={() => setLive((l) => (l ? { ...l, handoff: null } : l))} />}
+        {live?.rehearsal && <RehearsalPanel live={{ ...live, rehearsal: live.rehearsal }} onClose={() => setLive(null)} onHandoffDone={() => setLive((l) => (l ? { ...l, handoff: null } : l))} />}
+        {live && !live.rehearsal && <RunPanel live={live} onRevise={revise} onClose={() => setLive(null)} onReviewAnswered={() => setLive((l) => (l ? { ...l, review: null } : l))} onDecided={() => setLive((l) => (l ? { ...l, decide: null } : l))} onHandoffDone={() => setLive((l) => (l ? { ...l, handoff: null } : l))} />}
 
         {myRuns.length > 0 && (
           <div className="mt-8">

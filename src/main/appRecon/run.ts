@@ -3,7 +3,10 @@ import { join } from 'node:path'
 import type { Browser, Cookie, Page } from 'puppeteer-core'
 import { type AppMap, type AppPage, type Playbook, type Step, type Take } from '@shared/appRecon'
 import type { LLMProvider, SpeechProvider } from '../providers/types'
-import { asPhone, enforcePolicy, launch } from './browser'
+import { asPhone, canShowWindow, enforcePolicy, launch } from './browser'
+import { livePage } from './rehearsal/live'
+import { rehearseScript, type RehearsalFix, type RehearsalHooks } from './rehearsal/runner'
+import type { RehearsalBoard } from '../../shared/rehearsal'
 import { followPopups } from './popups'
 import { scrubMap, scrubText } from './detect'
 import { parseDirectives, readUrls, readUseCase } from './directives'
@@ -173,6 +176,11 @@ export interface RunInput {
   media?: { tools: MediaTools | null; clips: boolean; music: boolean }
   /** where the film will be posted; sets its frame (default: wide YouTube 1920×1080). A tall or portrait film records the app on a phone screen */
   platform?: PlatformId
+  /**
+   * Rehearse: the steps are done for real in a visible browser, waiting for the person where one does not work. Nothing is
+   * filmed, voiced or produced, and the run ends once the steps are planned.
+   */
+  rehearse?: RehearsalHooks
   /** the PARI agent: the whole brief is read into a plan, models are chosen with the person (or on autopilot), and every part is checked */
   pari?: PariHooks
 }
@@ -200,6 +208,8 @@ export interface RunOutput {
   advisory: string[]
   redactionMisses: number
   runDir: string
+  /** a rehearsal: how each step went, and what the person fixed */
+  rehearsal?: { board: RehearsalBoard; fixes: RehearsalFix[] }
   /** what was taken from the website's own branding, in plain words */
   brandNotes?: string[]
   /** what happened with AI clips and music, in plain words */
@@ -273,6 +283,10 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
   // no numbered list: the sentences of a prose brief, or the actions the AI plan wrote for its "script" page, are the steps
   // (whichever reads more clicks); a brief that names no steps at all is still explored as before
   const script: StepScript | null = inp.reuse || agentPages ? null : parseStepScript(ctxClean) ?? stepsFromProse(ctxClean, fp)
+  if (inp.rehearse) {
+    if (!script && !agentPages && !(fp && goalSegments(fp).length)) throw new Error('There are no steps to rehearse. In “What should the video show?”, write what to do as a numbered list, for example “1. click Reports”.')
+    if (!canShowWindow()) throw new Error('Rehearsing needs Edge or Chrome installed, because you watch and help in a browser window. Install one and try again.')
+  }
   // the addresses pasted into the brief ("What should the video show?") are pages of the app too, on every path but a typed script
   const promptUrls = script ? [] : readUrls(ctxClean)
   const { guardrails, enforced, advisory } = interpretGuardrails(inp.guardrailText, [...starts, ...promptUrls], inp.checks)
@@ -291,7 +305,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
 
   // a signed-in profile is the person's own: the film is recorded in it (not in a throwaway one), so a Google or Firebase sign-in is already there
   const profile = inp.signIn === 'profile' && inp.profileDir ? inp.profileDir : null
-  const browser = await launch({ ...device, userDataDir: profile ?? join(inp.runDir, 'profile'), headless: inp.signIn !== 'self' }).catch((err) => {
+  const browser = await launch({ ...device, userDataDir: profile ?? join(inp.runDir, 'profile'), headless: inp.signIn !== 'self' && !inp.rehearse, fitToScreen: !!inp.rehearse }).catch((err) => {
     if (profile) throw new Error(`The signed-in browser profile could not be opened (${String((err as Error)?.message ?? err).slice(0, 120)}). Close the sign-in window if it is still open, then try again.`)
     throw err
   })
@@ -300,15 +314,16 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
   try {
     // ------------------------------------------------------------ explore
     hooks.progress('explore', 'Opening the app')
-    const ctx = profile ? browser.defaultBrowserContext() : await browser.createBrowserContext()
-    const page = await ctx.newPage()
+    // a rehearsal is watched: it uses the window the browser opened with, not a second one
+    const ctx = profile || inp.rehearse ? browser.defaultBrowserContext() : await browser.createBrowserContext()
+    const page = (inp.rehearse ? (await browser.pages())[0] : undefined) ?? (await ctx.newPage())
     await enforcePolicy(page, gate)
     followPopups(page, gate, (p) => prepare(p, redaction), say)
     await prepare(page, redaction)
     /** the person acts in a visible window with the same session; when they press Done the app carries on from where they left it */
     const takeOver = async (): Promise<string | void> => {
       const msg = 'You have the controls. Do what you need in the browser window (open the page you want in the video, for example), then press Done.'
-      if (inp.signIn === 'self') {
+      if (inp.signIn === 'self' || inp.rehearse) {
         await hooks.handoff({ reason: 'takeover', url: page.url(), message: msg })
         await settle(page)
         return page.url()
@@ -450,16 +465,27 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     // plan names goals gets a list made of its pages (scriptFromPlan).
     let goalScript: StepScript | null = inp.reuse || script ? null : fp && goalSegments(fp).length ? scriptFromPlan(fp) : null
     let doneScript = null as StepScript | null
+    let rehearsal: RunOutput['rehearsal']
     const goals = goalPlanHook({ gate, chat: inp.chat, vision: visionPicker(inp.chat), brief: ctxClean, secrets, known: pages, script: () => doneScript, signal: inp.signal })
     const runSteps = async (s: StepScript): Promise<void> => {
       beganAt = page.url()
       doneScript = s
-      scriptOut = await performScript({ page, gate, script: s, log: say, signal: inp.signal, vision: visionPicker(inp.chat), planGoal: goals.plan })
+      const how = { page, gate, script: s, log: say, signal: inp.signal, vision: visionPicker(inp.chat), planGoal: goals.plan }
+      if (inp.rehearse) {
+        const done = await rehearseScript(how, { ...inp.rehearse, live: livePage(page), secrets })
+        rehearsal = { board: done.board, fixes: done.fixes }
+        scriptOut = done.outcome
+      } else scriptOut = await performScript(how)
       if (scriptOut.failure) {
         if (inp.signal?.aborted) throw new RunCancelled()
         throw new Error(scriptOut.failure)
       }
-      pages.push(await scoutPage(page, scoutDir, 'p-steps-end', { revealIdentifiers: reveal }))
+      try {
+        pages.push(await scoutPage(page, scoutDir, 'p-steps-end', { revealIdentifiers: reveal }))
+      } catch (err) {
+        // a rehearsal never ends on this (the person may have closed the window)
+        if (!inp.rehearse) throw err
+      }
     }
     const directives = inp.reuse || script || goalScript || agentPages ? [] : parseDirectives(ctxClean)
     const scripted = directives.some((d) => d.kind === 'type') || (directives.length > 0 && /->|→|=>|⇒|➜|>>/.test(ctxClean))
@@ -534,6 +560,11 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       }
     }
     check()
+    // a brief that names pages and no clicks: the rehearsal lists which pages opened
+    if (inp.rehearse && !rehearsal && fp && acted) {
+      rehearsal = { board: pagesBoard(fp, acted), fixes: [] }
+      inp.rehearse.board(rehearsal.board)
+    }
     map = buildAppMap(inp.startUrl, pages)
     const safeMap = scrubMap(map, { values: secrets, kinds: guardrails.privacyMode ? undefined : ['token', 'card', 'ssn', 'secret'] })
     writeFileSync(join(inp.runDir, 'app-map.json'), JSON.stringify(safeMap, null, 2))
@@ -561,6 +592,10 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
               : `${scriptOut.stats.notDone ? `${scriptOut.stats.notDone} of ${scriptOut.stats.total} steps were skipped` : ''}${scriptOut.stats.notDone && scriptOut.stats.partial ? ' and ' : ''}${scriptOut.stats.partial ? `${scriptOut.stats.partial} only done in part` : ''}.` } }
         : {}),
       blockedHosts: gate.blockedHosts(), enforced, advisory, redactionMisses: 0, runDir: inp.runDir, brandNotes: site?.notes ?? []
+    }
+    if (inp.rehearse) {
+      writeFileSync(join(inp.runDir, 'rehearsal.json'), JSON.stringify(rehearsal ?? null, null, 2))
+      return { ...base, rehearsal }
     }
     if (inp.stopAfter === 'explore' || inp.stopAfter === 'plan') return base
     if ((inp.reviewFirst || advisory.length) && hooks.review) {
@@ -840,6 +875,17 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       await removeQuietly(join(inp.runDir, 'profile'))
     }
   }
+}
+
+/** the step list of a rehearsal whose brief names pages only: each page opened, or not */
+function pagesBoard(fp: FilmPlan, acted: ActOutcome): RehearsalBoard {
+  const steps = fp.segments.flatMap((g) => (g.kind === 'page' ? [g] : [])).map((g, i) => {
+    const asked = `Show ${g.target ?? g.url ?? 'a page'}`
+    const miss = acted.skipped.get(g.id)
+    const status = acted.acted.has(g.id) ? ('done' as const) : ('skipped' as const)
+    return { id: `s${i + 1}`, n: i + 1, asked, status, did: status === 'done' ? 'Opened the page' : `Skipped: ${miss?.why ?? 'it could not be opened'}`, parts: [] }
+  })
+  return { steps, finished: true, report: steps.filter((s) => s.status === 'skipped').map((s) => `Step ${s.n} ("${s.asked}") was skipped: ${s.did.replace(/^Skipped: /, '')}.`) }
 }
 
 /** the recorder's plan for a PARI run: the sign-in (when the recording signs in) then every page segment's steps, in order */

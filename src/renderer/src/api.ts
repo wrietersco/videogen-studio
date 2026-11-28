@@ -19,6 +19,7 @@ import type { EntitlementView, PlanId, Policy } from '@shared/plans'
 import type { BrandKitPatch, BrandKitView } from '@shared/brand'
 import type { AppInput, ReviewBeat, ReviewEdits, RunEvent, RunRecord, SavedApp } from '@shared/appRecording'
 import type { DecisionAnswer, PariEvent } from '@shared/agentBrief'
+import type { RehearsalAnswer, RehearsalBoard, RehearsalPause } from '@shared/rehearsal'
 export type { AppInput, ReviewBeat, ReviewEdits, RunEvent, RunRecord, SavedApp }
 import type { BusinessProfile, MarketEvent, MarketJob, MarketRunRecord, MarketStage, VideoCard } from '@shared/marketing'
 import type { FeedbackEntry, FeedbackMode, FeedbackRating } from '@shared/feedback'
@@ -278,9 +279,11 @@ declare global {
         onEvent: (cb: (event: FootageEvent) => void) => () => void
       }
       appRec: {
-        state: () => Promise<{ apps: SavedApp[]; runs: RunRecord[]; ai: { available: boolean; reason?: string }; youtube: { ready: boolean; action?: string }; current: { runId: string; appId: string } | null }>
+        state: () => Promise<{ apps: SavedApp[]; runs: RunRecord[]; ai: { available: boolean; reason?: string }; youtube: { ready: boolean; action?: string }; current: { runId: string; appId: string; rehearsal?: { board: RehearsalBoard | null; pause: RehearsalPause | null } } | null }>
         save: (app: AppInput) => Promise<{ ok: true; app: SavedApp } | { ok: false; error: string }>
         remove: (id: string) => Promise<{ ok: boolean; error?: string }>
+        rehearse: (id: string) => Promise<{ ok: true; runId: string } | { ok: false; error: string }>
+        rehearsalAnswer: (pauseId: string, answer: RehearsalAnswer) => Promise<boolean>
         attach: () => Promise<{ ok: true; document: { name: string; text: string } } | { ok: false; error: string; cancelled?: boolean }>
         start: (id: string, opts?: { reuse?: boolean }) => Promise<{ ok: true; runId: string } | { ok: false; error: string }>
         pickStyle: (kind: 'images' | 'video') => Promise<{ ok: true; paths: string[] } | { ok: false; cancelled: true }>

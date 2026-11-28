@@ -4,7 +4,7 @@ import type { ElementHandle, Page } from 'puppeteer-core'
 import type { Atom, AtomResult, FindSpec, NewAtom, Step } from '@shared/appRecon'
 import type { PolicyGate } from './policy'
 import type { Found } from './resolve'
-import type { Located, VisionPick } from './script'
+import type { Aim, Located, VisionPick } from './script'
 import { armWhenever, clickMarkChecked, doClick, doHover, doType, focusedEditable, policyOf, type Env, type Outcome } from './actions'
 import { doDate, doDrag, doKey, doScrollUntil, doSlider } from './gestures'
 import { findMark, findSvgMark, hoverText, newTexts, snapshotTexts } from './marks'
@@ -34,6 +34,8 @@ export interface AtomExecCtx {
   last?: string
   /** the usual way to find a control by its name (name, then looser, then behind a folded panel, then by a model looking) */
   locate: (atom: { find: FindSpec; label: string }) => Promise<Located>
+  /** called before a control is used; false = leave it alone (see script.ts) */
+  aim?: Aim
 }
 
 export type { Found }
@@ -55,6 +57,10 @@ const done = (o: Outcome, steps: AtomResult['steps'], extra: string[] = [], keep
   skipped: keepSkip && o.skipped ? [o.skipped] : [],
   ...(o.last ? { last: o.last } : {})
 })
+
+/** said when the person said no to using a control */
+const NO = 'you chose not to do it'
+const allowed = async (ctx: AtomExecCtx, t: Parameters<Aim>[0]): Promise<boolean> => (ctx.aim ? ctx.aim(t) : true)
 
 const whereWords = (f: FindSpec): string => [f.region ? `on the ${f.region}` : '', f.within?.length ? `in the ${f.within.join('/')} area` : '', f.relation ? `${f.relation.rel.replace('Of', ' of')} "${f.relation.to}"` : ''].filter(Boolean).join(', ')
 const nearWords = (l: Located): string => {
@@ -136,6 +142,8 @@ export async function execNewAtom(atom: NewAtom, ctx: AtomExecCtx): Promise<Atom
     }
 
     case 'key': {
+      // a key press can submit a form: the step's own words say what it is for
+      if (!(await allowed(ctx, { label: /enter|return/i.test(a.label) ? ctx.said : a.label, press: true }))) return miss(`pressing ${a.label}`, NO)
       const o = await doKey(env, a.keys, a.repeatUntil)
       const step: Omit<Step, 'id' | 'beat'> = { kind: 'key', label: a.label, text: JSON.stringify({ keys: a.keys, repeatUntil: a.repeatUntil }), focus: 'page' }
       if (o.note) say(`    ${o.note}`)
@@ -150,6 +158,10 @@ export async function execNewAtom(atom: NewAtom, ctx: AtomExecCtx): Promise<Atom
 
     case 'slider': {
       const want = { value: a.value, min: a.min, max: a.max }
+      if (ctx.aim) {
+        const l = await ctx.locate({ find: wanted('click', a.label, a.find), label: a.label })
+        if (l.found && !(await allowed(ctx, { selector: l.found.selector, label: a.label, press: false }))) return miss(`moving the slider "${a.label}"`, NO)
+      }
       const stepFor = (selector?: string): Omit<Step, 'id' | 'beat'> => ({ kind: 'slider', selector, label: a.label, find: wanted('click', a.label, a.find), text: JSON.stringify(want), focus: 'target' })
       const o = await doSlider(env, { label: a.label }, want)
       if (o.skipped) {
@@ -198,6 +210,7 @@ export async function execNewAtom(atom: NewAtom, ctx: AtomExecCtx): Promise<Atom
         if (!to.found && !refTarget?.found) to = (await freeDropArea(page, a.to)) ?? to
         if (!to.found && !refTarget?.found) return miss(`dragging "${a.from}" to "${a.to}"`, `nothing called "${a.to}" was found to drop it on${nearWords(to)}`)
       }
+      if (!(await allowed(ctx, { selector: from.found.selector, label: from.found.label || a.from, press: false }))) return miss(`dragging "${a.from}"`, NO)
       const o = await doDrag(env, {
         from: { selector: from.found.selector, label: from.found.label || a.from },
         to: to?.found ? { selector: to.found.selector, label: a.to } : undefined,
@@ -330,6 +343,7 @@ async function onElement(a: Extract<Atom, { action: 'click' | 'dblclick' | 'hove
     const what = verb === 'type' ? `typing into "${label}"` : verb === 'hover' ? `hovering over "${label}"` : verb === 'date' ? `choosing the date "${a.action === 'date' ? a.phrase : label}"` : `${verb === 'dblclick' ? 'double-clicking' : 'clicking'} "${label}"`
     if (a.action === 'date') {
       // no box was named, or it was not found: a date box anywhere on the page may be the one
+      if (!(await allowed(ctx, { label, press: false }))) return miss(what, NO)
       const o = await doDate(env, null, a.date, a.phrase)
       if (!o.skipped) say(`    chose the date ${a.date}${a.rule ? ` (${a.rule})` : ''}${o.verified ? '' : ' — the page did not confirm it'}`)
       const step: Omit<Step, 'id' | 'beat'> = { kind: 'date', label, find: a.find, text: JSON.stringify({ date: a.date, phrase: a.phrase, rule: a.rule }), focus: 'target' }
@@ -345,6 +359,7 @@ async function onElement(a: Extract<Atom, { action: 'click' | 'dblclick' | 'hove
     const v = gate.checkClick({ label: name, kind: 'button' })
     return miss(`${verb === 'dblclick' ? 'double-clicking' : 'clicking'} "${label}"`, `your own rules do not allow it (${v.reason})`, stepsFor)
   }
+  if (!(await allowed(ctx, { selector: found.selector, label: name, press: verb === 'click' || verb === 'dblclick' }))) return miss(`using "${label}"`, NO, stepsFor)
   const relocate = ctx.vision ? () => visionAddress(page, ctx.said, a.find, ctx.vision!) : undefined
   const before = await snapshotTexts(page)
 
@@ -482,6 +497,7 @@ async function doMarkAtom(a: Extract<Atom, { action: 'mark' }>, ctx: AtomExecCtx
       if (svg.hit) {
         const h = svg.hit
         used.pts.push({ x: h.x, y: h.y })
+        if (!(await allowed(ctx, { rect: { x: h.x - 10, y: h.y - 10, w: 20, h: 20 }, label: `${colour ?? ''} ${a.noun}`.trim(), press: !hover }))) { skipped.push({ what: name, why: NO }); continue }
         let tip = ''
         let ok = true
         if (hover) {
@@ -511,6 +527,7 @@ async function doMarkAtom(a: Extract<Atom, { action: 'mark' }>, ctx: AtomExecCtx
     if (!res.hit) { skipped.push({ what: name, why: res.why ?? 'no such mark was found' }); continue }
     const h = res.hit
     used.pts.push({ x: h.x, y: h.y })
+    if (!(await allowed(ctx, { rect: { x: h.x - 10, y: h.y - 10, w: 20, h: 20 }, label: what, press: !hover }))) { skipped.push({ what: name, why: NO }); continue }
     const rel = { fx: (h.x - h.chart.rect.x) / h.chart.rect.w, fy: (h.y - h.chart.rect.y) / h.chart.rect.h }
     if (hover) {
       changed = changed || !!(h.tooltip || h.drawn)

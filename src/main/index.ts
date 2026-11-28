@@ -971,6 +971,7 @@ if (headlessFile) {
     appReconStore.markInterrupted()
     registerAppReconIpc({
       store: appReconStore,
+      aiCountsAsVideo: () => mode === 'plan',
       capabilities: () => readCapabilities(capabilitySourceFromApp({ settings: effective, mode, ent: planEnt(), hasKey: (k) => keyOf(k).length > 0 })),
       gemini: () => (providerRegistry.hasKey('gemini') ? (providerRegistry.get('gemini') as unknown as GeminiProvider) : null),
       emit,
