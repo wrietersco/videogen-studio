@@ -147,7 +147,7 @@ function stage(o: { fails?: string[]; unchanged?: string[]; pick?: boolean; answ
       if (a) queueMicrotask(() => pauser.answer(p.id, a))
     }
   }
-  const run = (s = script()) => rehearseScript({ page: {} as never, gate: {} as never, script: s, log: () => undefined }, deps)
+  const run = (s = script(), fix = deps.fix) => rehearseScript({ page: {} as never, gate: {} as never, script: s, log: () => undefined }, { ...deps, fix })
   return { run, performed, pauses, boards }
 }
 
@@ -191,6 +191,14 @@ describe('a rehearsal', () => {
     expect(out.board.steps[1].parts[0].did).toMatch(/Clicked "Yes" \(you pointed at it\)/)
     expect(out.fixes).toMatchObject([{ step: 2, how: 'point', picks: [PICK], steps: [{ selector: '#yes' }] }])
     expect(out.outcome.results[1]).toMatchObject({ status: 'done', steps: [{ selector: '#yes' }] })
+  })
+
+  it('asks again when the person says no to what was pointed at', async () => {
+    let n = 0
+    const s = stage({ fails: ['OK'], pick: true, answers: (p) => (p.mode !== 'asking' ? null : ++n === 1 ? 'point' : 'skip') })
+    const declined = await finish(s.run(script(), async () => ({ steps: [], did: 'You chose not to press "Delete"', changed: false, failed: 'You chose not to press "Delete"', declined: true })))
+    expect(n).toBe(2)
+    expect(declined.board.steps.map((x) => x.status)).toEqual(['done', 'skipped', 'done'])
   })
 
   it('goes on after the person does the step themselves', async () => {

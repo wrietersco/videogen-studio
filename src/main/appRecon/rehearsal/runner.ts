@@ -167,7 +167,7 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
     inp.log(m)
   }
   /** the engine's own words for what it just did */
-  const didWords = (): string => logged.filter((l) => !/^(?:step \d|SKIPPED|part of the step|nothing changed|still nothing)/i.test(l)).slice(-2).join('; ')
+  const didWords = (): string => logged.filter((l) => !/^(?:after "|step \d|SKIPPED|part of the step|nothing changed|still nothing)/i.test(l)).slice(-2).join('; ')
 
   interface Settled {
     how: 'point' | 'manual' | 'skip' | 'keep'
@@ -211,7 +211,7 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
       const second = atom?.action === 'drag' && picks.length === 1
       const message =
         mode === 'pointing'
-          ? second ? 'Now click, in the browser window, the place to drop it.' : atom?.action === 'drag' ? 'Click, in the browser window, the thing to drag.' : 'In the browser window, click the thing this step means. I will do the step on it.'
+          ? `${second ? 'Now click, in the browser window, the place to drop it.' : atom?.action === 'drag' ? 'Click, in the browser window, the thing to drag.' : 'In the browser window, click the thing this step means. I will do the step on it.'} If a pop-up is in the way, press “I’ll do it”, close it, then press Point.`
           : mode === 'doing'
             ? 'Do this step yourself in the browser window, then press Continue.'
             : verdict.status === 'unsure' ? `I am not sure this worked: ${clean(verdict.why)}.` : `I could not do this: ${clean(verdict.why)}.`
@@ -267,11 +267,7 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
       mode = 'asking'
       triedOn = [...picks]
       picks.length = 0
-      if (fixed.declined) {
-        verdict = { status: 'failed', why: 'you chose not to press it' }
-        move(stepId, partId, 'failed', fixed.did)
-        return giveUp(false)
-      }
+      // "no" to what was pointed at (a wrong click, say) brings the choices back: only Skip, or no answer, leaves the step out
       if (fixed.failed) {
         verdict = { status: 'failed', why: fixed.failed }
         tried = undefined

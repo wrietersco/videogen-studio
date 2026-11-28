@@ -90,12 +90,17 @@ function sigIn(): Sig {
   }
   const body = (document.body?.innerText ?? '').replace(/\s+/g, ' ')
   const all: Element[] = []
+  // innerText stops at a shadow root, so the words inside web components are gathered on the way
+  let inner = ''
   const collect = (root: Document | ShadowRoot) => {
     for (const el of Array.from(root.querySelectorAll('*'))) {
       if (all.length >= 3500) return
       all.push(el)
       const sr = (el as HTMLElement).shadowRoot
-      if (sr) collect(sr)
+      if (sr) {
+        for (const c of Array.from(sr.children)) if (!/^(SCRIPT|STYLE)$/.test(c.tagName)) inner += (c.textContent ?? '').replace(/\s+/g, ' ')
+        collect(sr)
+      }
     }
   }
   collect(document)
@@ -115,7 +120,7 @@ function sigIn(): Sig {
   const ae = document.activeElement
   const focus = ae && ae !== document.body ? `${ae.tagName}#${ae.id}.${(ae.getAttribute('aria-label') ?? '').slice(0, 20)}.${(ae as HTMLInputElement).type ?? ''}` : ''
   const probe = (window as unknown as { __vgProbe?: { mut: number } }).__vgProbe
-  return { text: hash(body), dom: hash(d), scroll: Math.round(scrollY) + Math.round(sc), focus, mut: probe?.mut ?? -1 }
+  return { text: hash(body + inner), dom: hash(d), scroll: Math.round(scrollY) + Math.round(sc), focus, mut: probe?.mut ?? -1 }
 }
 
 export interface State {
