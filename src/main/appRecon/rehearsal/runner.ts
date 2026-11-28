@@ -118,7 +118,7 @@ export function actionWords(a: Atom): string {
     case 'hover': return `Point at "${a.label}"`
     case 'mark': return `${a.verb === 'hover' ? 'Point at' : 'Click'} the ${a.colours.join(', ')} ${a.noun} on the chart`.replace(/\s+/g, ' ')
     case 'pick': return `Pick ${a.label}`
-    case 'key': return `Press ${a.label}`
+    case 'key': return `Press ${a.label.replace(/^press\s+/i, '')}`
     case 'drag': return `Drag "${a.from}"${a.to ? ` to "${a.to}"` : ''}`
     case 'slider': return `Move the "${a.label}" slider`
     case 'date': return `Choose the date "${a.phrase}"`
@@ -300,6 +300,8 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
       return r
     }
     const giveUp = async (timedOut: boolean): Promise<Settled> => {
+      // nobody is there: the rest of this step is not asked about
+      if (timedOut) nobodyFor = stepId
       const unanswered = timedOut ? ` Nobody answered within ${Math.round(pauser.timeoutMs / 1000)} seconds.` : ''
       if (verdict.status === 'unsure') {
         report(`Step ${numberOf(item)} ("${item.said.slice(0, 80)}"): not sure it worked (${verdict.why}), and it was left as it is.${unanswered}`)
@@ -487,6 +489,9 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
   }
 
   /** a step written as clicks: one action at a time, so a fix happens exactly where it is needed */
+  /** the step whose question nobody answered: its other actions are tried, but nobody is asked about them */
+  let nobodyFor: string | null = null
+
   /** "Open in rehearsal": the action to wait at, without trying it first */
   let waitAt: { stepId: string; part: number; why: string } | null = null
 
@@ -539,16 +544,26 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
         if (atom) parts[k] = r?.parts[0] ?? { done: true, verified: true, changed: true }
         continue
       }
-      const settled = await hold(item, atom, verdict, verdict.status === 'unsure' && !missed ? didWords() : '', pointed ? 'pointing' : 'asking')
+      let settled: Settled
+      if (nobodyFor === step.id) {
+        settled = { how: verdict.status === 'unsure' ? 'keep' : 'skip' }
+        if (verdict.status !== 'unsure') {
+          move(step.id, partId, 'failed', verdict.why)
+          move(step.id, partId, 'skipped', `Skipped: ${verdict.why}.`)
+        } else move(step.id, partId, 'unsure', verdict.why)
+      } else settled = await hold(item, atom, verdict, verdict.status === 'unsure' && !missed ? didWords() : '', pointed ? 'pointing' : 'asking')
+      // an action that worked in part (two of three lines on a chart) keeps what worked, whatever becomes of the rest
+      const some = !!r && r.skipped.length > 0 && r.steps.length > 0
       if (settled.how === 'point' || settled.how === 'manual' || settled.how === 'say' || (settled.how === 'keep' && settled.fixed)) {
         const steps = settled.fixed?.steps ?? []
         fixes.push({ step: numberOf(item), asked: step.parts[k].asked, how: settled.how === 'manual' || settled.how === 'say' ? settled.how : 'point', picks: settled.picks ?? [], steps })
+        if (some) pieces.push({ ...r!, skipped: [] })
         pieces.push({ item, steps, areaText: r?.areaText ?? '', picks: [], skipped: [], seen: [], parts: [], status: 'done' })
         if (atom) parts[k] = { done: true, verified: true, changed: true }
         continue
       }
       // left as it was: what was done (an unsure click) stays, what was not done is a skipped part
-      if (settled.how === 'keep' && r) pieces.push(r)
+      if (r && (settled.how === 'keep' || some)) pieces.push(r)
       const mine = r?.skipped.length ? r.skipped : settled.how === 'skip' ? [{ what: step.parts[k].asked, why: verdict.why }] : []
       skipped.push(...mine)
       if (atom) parts[k] = r?.parts[0] ?? { done: settled.how === 'keep', verified: false, changed: false }

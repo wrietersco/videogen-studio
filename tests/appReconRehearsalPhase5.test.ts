@@ -302,3 +302,38 @@ describe.skipIf(!findChrome())('filming a phone-shaped page while other pictures
     }
   }, 120000)
 })
+
+describe('a step nobody answers about', () => {
+  it('asks once, still tries its other actions, and keeps what worked', async () => {
+    vi.useFakeTimers()
+    try {
+      const form = parseStepScript('1. click "Checkout", then click "Name", then click "Pay later"\n2. click "Export"')!
+      const performed: string[] = []
+      const pauses = new Set<string>()
+      const live: LivePage = { closed: () => false, ring: async () => undefined, banner: async () => undefined, front: async () => undefined, describe: async () => performed.at(-1) ?? '', watch: async () => ({ active: false }), stopWatching: async () => undefined }
+      const deps: RehearsalDeps = {
+        live, pauser: new Pauser(), board: () => undefined, pause: (p) => void (p && pauses.add(p.id)),
+        perform: async (inp) => {
+          const item = inp.script.items[0]
+          const label = (item.atoms[0] as { label: string }).label
+          performed.push(label)
+          const ok = label === 'Export'
+          // "Name": something of it worked and something did not
+          const some = label === 'Name'
+          const r: ItemResult = { item, steps: ok || some ? [{ kind: 'click', selector: `#${label}`, label }] : [], areaText: '', picks: [], seen: [], skipped: ok ? [] : [{ what: label, why: 'no control called that was found' }], parts: [{ done: ok || some, verified: ok || some, changed: ok || some }], status: ok ? 'done' : some ? 'partial' : 'not-done' }
+          return { results: [r], actions: 1, skipped: [] }
+        }
+      }
+      const run = rehearseScript({ page: {} as never, gate: {} as never, script: form, log: () => undefined }, deps)
+      await vi.advanceTimersByTimeAsync(91_000)
+      const out = await run
+      expect(pauses.size).toBe(1)
+      expect(performed).toEqual(['Checkout', 'Name', 'Pay later', 'Export'])
+      expect(out.board.steps.map((s) => s.status)).toEqual(['skipped', 'done'])
+      expect(out.board.report).toHaveLength(1)
+      expect(out.outcome.results[0].steps.map((s) => s.label)).toEqual(['Name'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

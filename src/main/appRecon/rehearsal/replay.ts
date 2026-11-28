@@ -29,7 +29,7 @@ export function stepWords(st: Step): string {
     case 'hover': return `Point at${q(name)}`
     case 'pick': return `Pick${q(name)}`
     case 'mark': return `Use the chart${q(name)}`
-    case 'key': return `Press ${name || 'a key'}`
+    case 'key': return `Press ${name.replace(/^press\s+/i, '') || 'a key'}`
     case 'press': return `Press ${st.text ?? 'a key'}`
     case 'drag': return `Drag${q(name)}`
     case 'slider': return `Move the slider${q(name)}`
