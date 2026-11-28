@@ -409,7 +409,8 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       }
     }
     const L = map.login
-    if (inp.signIn === 'saved' && inp.vault && !(L.detected && L.usernameSelector && L.passwordSelector && L.submitSelector)) {
+    // (a replay is usually still signed in from its rehearsal, so it is shown no sign-in form at all)
+    if (inp.signIn === 'saved' && inp.vault && !inp.replay && !(L.detected && L.usernameSelector && L.passwordSelector && L.submitSelector)) {
       throw new Error(
         `No sign-in form was found at ${displayHost(inp.startUrl)}, so the saved login could not be used and no video was made. ` +
           `The page that opened is "${first.title || first.url}". Put the address of the sign-in page in "Your app", choose "I'll sign in myself", or choose "No sign-in needed" if the app is public.`
