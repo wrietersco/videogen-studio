@@ -164,6 +164,7 @@ const api = {
     rehearse: (id: string) => ipcRenderer.invoke('apprec:rehearse', id),
     replay: (id: string) => ipcRenderer.invoke('apprec:replay', id),
     rehearsalAnswer: (pauseId: string, answer: string) => ipcRenderer.invoke('apprec:rehearsalAnswer', pauseId, answer),
+    rehearsalPoint: (pauseId: string, fx: number, fy: number) => ipcRenderer.invoke('apprec:rehearsalPoint', pauseId, fx, fy),
     takeover: () => ipcRenderer.invoke('apprec:takeover'),
     cancel: () => ipcRenderer.invoke('apprec:cancel'),
     handoffDone: () => ipcRenderer.invoke('apprec:handoffDone'),

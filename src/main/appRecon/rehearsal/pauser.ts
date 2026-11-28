@@ -16,10 +16,12 @@ export interface WaitOptions<E> {
   poll?: () => Promise<{ event?: E; active?: boolean }>
   /** told every time the deadline moves */
   onDeadline?: (deadline: number) => void
+  /** the pause takes a click on a picture of the page (place()), as its event */
+  places?: boolean
 }
 
 export class Pauser {
-  private current: { id: string; accept: readonly RehearsalAnswer[]; resolve: (a: RehearsalAnswer) => void } | null = null
+  private current: { id: string; accept: readonly RehearsalAnswer[]; resolve: (a: RehearsalAnswer) => void; place?: (at: { fx: number; fy: number }) => void } | null = null
 
   constructor(
     private readonly o: { timeoutMs?: number; pollMs?: number; signal?: AbortSignal } = {}
@@ -35,6 +37,15 @@ export class Pauser {
     if (!c || c.id !== id || !c.accept.includes(answer)) return false
     this.current = null
     c.resolve(answer)
+    return true
+  }
+
+  /** the person clicked on the picture of the page (0..1 across and down); false = no pause takes a place now */
+  place(id: string, at: { fx: number; fy: number }): boolean {
+    const c = this.current
+    if (!c || c.id !== id || !c.place) return false
+    this.current = null
+    c.place(at)
     return true
   }
 
@@ -71,7 +82,7 @@ export class Pauser {
         poller = setTimeout(() => void look(), this.o.pollMs ?? 250)
       }
       signal?.addEventListener('abort', onAbort)
-      this.current = { id: w.id, accept: w.accept, resolve: (answer) => finish({ type: 'answer', answer }) }
+      this.current = { id: w.id, accept: w.accept, resolve: (answer) => finish({ type: 'answer', answer }), ...(w.places ? { place: (at: { fx: number; fy: number }) => finish({ type: 'event', value: at as E }) } : {}) }
       arm()
       if (w.poll) poller = setTimeout(() => void look(), this.o.pollMs ?? 250)
     })

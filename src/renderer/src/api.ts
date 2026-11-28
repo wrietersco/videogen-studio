@@ -286,6 +286,8 @@ declare global {
         /** make the video by repeating the newest finished rehearsal (temporary button until rehearsal is the default) */
         replay: (id: string) => Promise<{ ok: true; runId: string } | { ok: false; error: string }>
         rehearsalAnswer: (pauseId: string, answer: RehearsalAnswer) => Promise<boolean>
+        /** Point on the picture of a paused recording (0..1 across and down) */
+        rehearsalPoint: (pauseId: string, fx: number, fy: number) => Promise<boolean>
         attach: () => Promise<{ ok: true; document: { name: string; text: string } } | { ok: false; error: string; cancelled?: boolean }>
         start: (id: string, opts?: { reuse?: boolean }) => Promise<{ ok: true; runId: string } | { ok: false; error: string }>
         pickStyle: (kind: 'images' | 'video') => Promise<{ ok: true; paths: string[] } | { ok: false; cancelled: true }>

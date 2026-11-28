@@ -48,7 +48,7 @@ export function RehearsalPanel({ live, onClose, onHandoffDone, replay }: { live:
         {done && <button onClick={onClose} className="btn-ghost !px-3 !py-1 !text-xs">Close</button>}
       </div>
       {!done && !replay && <div className="mt-1 text-xs text-ink/55">Your steps are being done for real in the browser window that opened. A pink ring shows what is about to be used. No video is made.</div>}
-      {!done && replay && <div className="mt-1 text-xs text-ink/55">The steps that worked in your rehearsal are being filmed in the browser window that opened. Please leave that window alone unless a step below asks for you.</div>}
+      {!done && replay && <div className="mt-1 text-xs text-ink/55">The steps that worked in your rehearsal are being filmed. If one is not where it was, filming pauses and asks you here.</div>}
       {done?.status === 'done' && board && (
         <div className="mt-1 text-sm">
           {count(['done'])} of {board.steps.length} steps worked{count(['unsure']) ? `, ${count(['unsure'])} not sure` : ''}{count(['failed', 'skipped']) ? `, ${count(['failed', 'skipped'])} skipped` : ''}. No video was made.
@@ -148,6 +148,19 @@ function PauseBox({ pause, step, replay }: { pause: RehearsalPause; step?: Rehea
       </div>
       {part && <div className="mt-1 text-xs text-ink/60">{part.asked}</div>}
       <div className="mt-1 text-sm">{pause.message}</div>
+      {pause.shot && (
+        // a recording is filmed where nobody can see it: the page is shown here, and pointing is a click on the picture
+        <img
+          src={pause.shot}
+          alt="The page the recording is paused on"
+          onClick={(e) => {
+            if (pause.mode !== 'pointing') return
+            const r = e.currentTarget.getBoundingClientRect()
+            void api.appRec.rehearsalPoint(pause.id, Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)))
+          }}
+          className={`mt-3 w-full rounded-lg border-2 ${pause.mode === 'pointing' ? 'cursor-crosshair border-grape' : 'border-ink/10'}`}
+        />
+      )}
       <div className="mt-3 flex flex-wrap gap-2">
         {confirm ? (
           <>
@@ -157,7 +170,7 @@ function PauseBox({ pause, step, replay }: { pause: RehearsalPause; step?: Rehea
         ) : (
           <>
             {pause.mode === 'doing' && <button onClick={() => answer('continue')} className="btn-primary !px-5 !py-2 !text-sm">▶ Continue</button>}
-            {pause.mode !== 'pointing' && <button onClick={() => answer('point')} title="Click the right thing in the browser window; the app then does the step on it" className={pause.mode === 'asking' ? 'btn-primary !px-5 !py-2 !text-sm' : 'btn-ghost !py-2 !text-sm'}>👉 Point</button>}
+            {pause.mode !== 'pointing' && (pause.mode !== 'doing' || !replay) && <button onClick={() => answer('point')} title={replay ? 'Click the right thing on the picture of the page; the app then does the step on it' : 'Click the right thing in the browser window; the app then does the step on it'} className={pause.mode === 'asking' ? 'btn-primary !px-5 !py-2 !text-sm' : 'btn-ghost !py-2 !text-sm'}>{replay ? '👉 Point on the picture' : '👉 Point'}</button>}
             {pause.mode !== 'doing' && <button onClick={() => answer('doit')} title="Do the step yourself in the browser window, then press Continue" className="btn-ghost !py-2 !text-sm">✋ I’ll do it</button>}
             <button onClick={() => answer('skip')} className="btn-ghost !py-2 !text-sm">{pause.status === 'unsure' ? 'Looks fine, carry on' : '⏭ Skip'}</button>
           </>

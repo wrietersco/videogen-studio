@@ -315,9 +315,9 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
   const profile = inp.signIn === 'profile' && inp.profileDir ? inp.profileDir : null
   const watched = !!inp.rehearse || !!inp.replay
   if (inp.replay && !canShowWindow()) throw new Error('Recording what you rehearsed needs Edge or Chrome installed, because you can help in a browser window. Install one and try again.')
-  // (a replay's window is NOT shrunk to fit the screen like a rehearsal's: a shrunk window draws some pictures of the film
-  // smaller, at random; at its true size it is what "I'll sign in myself" has always filmed in)
-  const browser = await launch({ ...device, userDataDir: profile ?? inp.replay?.profileDir ?? join(inp.runDir, 'profile'), headless: inp.signIn !== 'self' && !watched, fitToScreen: !!inp.rehearse }).catch((err) => {
+  // a replay is filmed like any recording, in a browser nobody sees (a browser window on the screen gives pictures of the page
+  // at the wrong size whenever anything else takes a picture of it); the person helps through a picture, or a window of their own
+  const browser = await launch({ ...device, userDataDir: profile ?? inp.replay?.profileDir ?? join(inp.runDir, 'profile'), headless: inp.signIn !== 'self' && !inp.rehearse, fitToScreen: !!inp.rehearse }).catch((err) => {
     if (profile) throw new Error(`The signed-in browser profile could not be opened (${String((err as Error)?.message ?? err).slice(0, 120)}). Close the sign-in window if it is still open, then try again.`)
     throw err
   })
@@ -689,15 +689,60 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     if (!(await openPage(rpage, plan.playbook.startUrl, 30000))) throw new Error(BROWSER_CHECK)
     await new Promise((r) => setTimeout(r, 400))
     const rec = new FrameRecorder(rpage, join(inp.runDir, 'frames'))
-    // a replay is filmed in a window the person can see, whose screencast pictures are the window's size, not the film's:
-    // the pictures are taken at the film's own size instead
-    await rec.start(Math.round(screen.width * screen.scale), Math.round(screen.height * screen.scale), { sharp: screen.mobile || !!inp.replay })
+    await rec.start(Math.round(screen.width * screen.scale), Math.round(screen.height * screen.scale), { sharp: screen.mobile })
     let replay: ReplayControl | null = null
+    /** "I'll do it" while filming: a window on the same page, with its cookies and saved data; what the person did comes back */
+    const takeOverFilmed = async (filmed: Page, fctx: typeof rctx) => {
+      const dir = join(inp.runDir, 'profile-takeover')
+      const toParam = (c: Cookie) => ({ name: c.name, value: c.value, domain: c.domain, path: c.path, expires: c.expires, httpOnly: c.httpOnly, secure: c.secure, sameSite: c.sameSite })
+      const stored = () => (document.defaultView ? JSON.stringify(Object.fromEntries(Object.entries(localStorage))) : '{}')
+      const win = await launch({ ...device, userDataDir: dir, headless: false }).catch(() => null)
+      if (!win) return null
+      try {
+        const wp = (await win.pages())[0] ?? (await win.newPage())
+        if (screen.mobile) await asPhone(wp)
+        await enforcePolicy(wp, gate)
+        const mine = await fctx.cookies()
+        if (mine.length) await wp.setCookie(...mine.map(toParam))
+        const origin = new URL(filmed.url()).origin
+        const data = await filmed.evaluate(stored).catch(() => '{}')
+        await wp.evaluateOnNewDocument((d: string, o: string) => {
+          if (location.origin !== o || sessionStorage.getItem('__vg_seeded')) return
+          for (const [k, v] of Object.entries(JSON.parse(d) as Record<string, string>)) localStorage.setItem(k, v)
+          sessionStorage.setItem('__vg_seeded', '1')
+        }, data, origin)
+        await wp.goto(filmed.url(), { waitUntil: 'load', timeout: 30000 }).catch(() => undefined)
+        await wp.bringToFront().catch(() => undefined)
+        return {
+          page: wp,
+          finish: async (keep: boolean) => {
+            try {
+              if (!keep) return
+              const theirs = await win.defaultBrowserContext().cookies().catch(() => [] as Cookie[])
+              if (theirs.length) await filmed.setCookie(...theirs.map(toParam))
+              const where = wp.url()
+              const back = await wp.evaluate(stored).catch(() => '{}')
+              await filmed.evaluate((d: string) => { for (const [k, v] of Object.entries(JSON.parse(d) as Record<string, string>)) localStorage.setItem(k, v) }, back).catch(() => undefined)
+              if (gate.hostAllowed(where) && where !== filmed.url()) await filmed.goto(where, { waitUntil: 'load', timeout: 30000 }).catch(() => undefined)
+              await settle(filmed)
+            } finally {
+              await win.close().catch(() => undefined)
+              await removeQuietly(dir)
+            }
+          }
+        }
+      } catch {
+        await win.close().catch(() => undefined)
+        await removeQuietly(dir)
+        return null
+      }
+    }
     if (inp.replay) {
       const vision = visionPicker(inp.chat)
       replay = replayControl({
         ...inp.replay.hooks,
-        live: livePage(rpage),
+        page: rpage,
+        takeOver: () => takeOverFilmed(rpage, rctx),
         hold: () => rec.hold(),
         resume: () => rec.resume(),
         playbook: plan.playbook,

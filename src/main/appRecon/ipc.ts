@@ -177,6 +177,13 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
   /** make the video from the newest rehearsal: its steps are repeated as they were done, in a window you can help in */
   ipcMain.handle('apprec:replay', (_e, id: unknown) => startRun(id, { replay: true }))
 
+  /** Point on the picture of the page a recording is paused on (0..1 across and down) */
+  ipcMain.handle('apprec:rehearsalPoint', (_e, pauseId: unknown, fx: unknown, fy: unknown) => {
+    const ok = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1
+    if (typeof pauseId !== 'string' || !ok(fx) || !ok(fy)) return false
+    return current?.rehearsal?.pauser.place(pauseId, { fx, fy }) ?? false
+  })
+
   ipcMain.handle('apprec:rehearsalAnswer', (_e, pauseId: unknown, answer: unknown) => {
     if (typeof pauseId !== 'string' || !REHEARSAL_ANSWERS.includes(answer as RehearsalAnswer)) return false
     return current?.rehearsal?.pauser.answer(pauseId, answer as RehearsalAnswer) ?? false

@@ -1,8 +1,10 @@
-import type { Page } from 'puppeteer-core'
+import type { ElementHandle, Page } from 'puppeteer-core'
+import sharp from 'sharp'
 import type { Playbook, Step } from '@shared/appRecon'
 import { moveStep, type PauseMode, type RehearsalAnswer, type RehearsalBoard, type RehearsalPart, type RehearsalPause, type RehearsalStep, type StepStatus } from '../../../shared/rehearsal'
 import type { SavedPathHooks } from '../recorder'
-import type { Picked, LivePage } from './live'
+import { deepSelectorOf } from '../deep'
+import { livePage } from './live'
 import type { Waited } from './pauser'
 import type { RehearsalHooks } from './runner'
 
@@ -59,13 +61,23 @@ export function replayBoard(playbook: Playbook): { board: RehearsalBoard; where:
   return { board: { steps, finished: false, report: [] }, where }
 }
 
+/** a window the person can use, on the page being filmed and with its sign-in (Take over) */
+export interface TakeOver {
+  page: Page
+  /** closes the window; `keep`: what the person did is carried back into the recording (its cookies, and the page it ended on) */
+  finish(keep: boolean): Promise<void>
+}
+
 export interface ReplayDeps extends RehearsalHooks {
-  live: LivePage
+  /** the page being filmed (in a browser nobody sees: the person helps through a picture of it, or a window of their own) */
+  page: Page
   /** puts the film on hold while the person helps (and takes it off hold afterwards) */
   hold: () => void
   resume: () => void
   /** the step decided again by its words (the step engine, with a model looking at the screen when there is one) */
   redecide: (page: Page, step: Step) => Promise<string | null>
+  /** opens a window for "I'll do it" (null: none could be opened) */
+  takeOver: () => Promise<TakeOver | null>
   playbook: Playbook
 }
 
@@ -75,6 +87,44 @@ export interface ReplayControl {
   /** what the person should know afterwards (each step that was decided again, pointed at, done by hand or skipped) */
   report: string[]
   board: () => RehearsalBoard
+}
+
+/** a picture of the page for the pause (a data: address, small enough to send to the app) */
+async function pictureOf(page: Page): Promise<string | undefined> {
+  try {
+    const shot = Buffer.from((await page.screenshot({ type: 'jpeg', quality: 70 })) as Uint8Array)
+    const small = await sharp(shot).resize({ width: 1280, withoutEnlargement: true }).jpeg({ quality: 70 }).toBuffer()
+    return `data:image/jpeg;base64,${small.toString('base64')}`
+  } catch {
+    return undefined
+  }
+}
+
+/** the control at a place of the page (0..1 across and down), as an address; null when nothing usable is there */
+export async function controlAt(page: Page, at: { fx: number; fy: number }): Promise<string | null> {
+  const vp = page.viewport() ?? { width: 1280, height: 720 }
+  const h = await page
+    .evaluateHandle(
+      (x, y) => {
+        let el: Element | null = document.elementFromPoint(x, y)
+        // into open shadow roots, down to what is really there
+        for (let guard = 0; el?.shadowRoot && guard < 8; guard++) {
+          const inner: Element | null = el.shadowRoot.elementFromPoint(x, y)
+          if (!inner || inner === el) break
+          el = inner
+        }
+        if (!el || el === document.documentElement || el === document.body) return null
+        return el.closest('a,button,input,select,textarea,label,summary,option,[role],[onclick],[tabindex],[contenteditable=""],[contenteditable=true]') ?? el
+      },
+      at.fx * vp.width,
+      at.fy * vp.height
+    )
+    .catch(() => null)
+  const el = h?.asElement() as ElementHandle<Element> | null | undefined
+  if (!el) return null
+  const sel = await deepSelectorOf(page, el).catch(() => '')
+  await el.dispose().catch(() => undefined)
+  return sel || null
 }
 
 export function replayControl(deps: ReplayDeps): ReplayControl {
@@ -99,48 +149,66 @@ export function replayControl(deps: ReplayDeps): ReplayControl {
     const at = made.where.get(step.id) ?? { stepId: board.steps[0]?.id ?? '', partId: undefined }
     deps.hold()
     let mode: PauseMode = first
+    let window: TakeOver | null = null
+    let note = ''
+    const give = (line: string) => {
+      report.push(line)
+      return 'skip' as const
+    }
     try {
       for (;;) {
-        if (deps.live.closed()) return 'skip'
+        if (mode === 'doing' && !window) {
+          window = await deps.takeOver().catch(() => null)
+          if (!window) {
+            if (first === 'doing') return give(`"${step.manual ?? wordsOf(step)}" was skipped while filming: a window for you to do it in could not be opened.`)
+            note = 'A window for you to do it in could not be opened. '
+            mode = 'asking'
+          }
+        }
         const id = `replay-pause-${++pauses}`
         const message =
           mode === 'pointing'
-            ? 'In the browser window, click the thing this step means. Filming is paused; it goes on once you have pointed.'
+            ? `${note}Click on the picture where the thing this step means is. Filming is paused; it goes on once you have pointed.`
             : mode === 'doing'
               ? first === 'doing'
-                ? `In the rehearsal you did this step yourself. Do it again in the browser window, then press Continue. Filming is paused meanwhile.`
-                : 'Do this step yourself in the browser window, then press Continue. Filming is paused meanwhile.'
-              : `I could not do this the way it was rehearsed: ${why}. Filming is paused.`
-        const pause: RehearsalPause = { id, kind: 'problem', mode, stepId: at.stepId, ...(at.partId ? { partId: at.partId } : {}), status: 'failed', message, deadline: 0 }
-        await deps.live.banner(mode === 'pointing' ? 'Click the thing you meant' : mode === 'doing' ? 'Do the step yourself, then press Continue in VideoGen Studio' : 'Paused: choose what to do in VideoGen Studio')
-        if (mode === 'asking') await deps.live.front()
-        const accept: RehearsalAnswer[] = mode === 'asking' ? ['point', 'doit', 'skip'] : mode === 'pointing' ? ['doit', 'skip'] : ['continue', 'point', 'skip']
-        const got: Waited<Picked> = await deps.pauser.wait<Picked>({
+                ? 'In the rehearsal you did this step yourself. A browser window opened on the same page: do it again there, then press Continue. Filming is paused meanwhile, so this part is not in the video.'
+                : 'A browser window opened on the same page: do the step there, then press Continue. Filming is paused meanwhile, so this part is not in the video.'
+              : `${note}I could not do this the way it was rehearsed: ${why}. Filming is paused.`
+        note = ''
+        const shot = mode === 'doing' ? undefined : await pictureOf(deps.page)
+        const pause: RehearsalPause = { id, kind: 'problem', mode, stepId: at.stepId, ...(at.partId ? { partId: at.partId } : {}), status: 'failed', message, deadline: 0, ...(shot ? { shot } : {}) }
+        const accept: RehearsalAnswer[] = mode === 'asking' ? ['point', 'doit', 'skip'] : mode === 'pointing' ? ['doit', 'skip'] : ['continue', 'skip']
+        const watch = window ? livePage(window.page) : null
+        const got: Waited<{ fx: number; fy: number }> = await deps.pauser.wait<{ fx: number; fy: number }>({
           id,
           accept,
+          places: mode === 'pointing',
           onDeadline: (deadline) => deps.pause({ ...pause, deadline }),
-          poll: mode === 'asking' ? undefined : async () => {
-            const seen = await deps.live.watch(mode === 'pointing')
-            return { active: seen.active, ...(seen.picked ? { event: seen.picked } : {}) }
-          }
+          // while the person works in their window, the time starts again whenever they do something
+          poll: watch && mode === 'doing' ? async () => ({ active: (await watch.watch(false)).active }) : undefined
         })
-        await deps.live.stopWatching()
         if (got.type === 'cancelled' || got.type === 'timeout') {
           if (got.type === 'timeout') report.push(`"${wordsOf(step)}" was skipped while filming: ${why}, and nobody answered within ${Math.round(deps.pauser.timeoutMs / 1000)} seconds.`)
           return 'skip'
         }
-        if (got.type === 'event') return { selector: got.value.selector }
-        if (got.answer === 'skip') {
-          report.push(`"${wordsOf(step)}" was skipped while filming (${why}); you chose to skip it.`)
-          return 'skip'
+        if (got.type === 'event') {
+          const selector = await controlAt(deps.page, got.value)
+          if (selector) return { selector }
+          note = 'There is nothing to use at that spot. '
+          continue
         }
-        if (got.answer === 'continue') return 'done'
+        if (got.answer === 'skip') return give(`"${wordsOf(step)}" was skipped while filming (${why}); you chose to skip it.`)
+        if (got.answer === 'continue' && window) {
+          await window.finish(true)
+          window = null
+          return 'done'
+        }
         mode = got.answer === 'point' ? 'pointing' : 'doing'
       }
     } finally {
+      await window?.finish(false).catch(() => undefined)
       deps.pause(null)
-      await deps.live.banner(null)
-      // the person may have scrolled or moved things: the film goes on from the page as it is
+      // the film goes on from the page as it is now
       deps.resume()
     }
   }

@@ -46,6 +46,8 @@ export interface RehearsalPause {
   message: string
   /** when the step is skipped if nobody answers (epoch ms) */
   deadline: number
+  /** a picture of the page (a data: address) when the page is not in a window the person can see (a recording): Point is a click on it */
+  shot?: string
 }
 
 export type RehearsalAnswer = 'point' | 'doit' | 'continue' | 'skip' | 'approve'

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,7 +9,9 @@ import { runPlaybook, type SavedPathHooks } from '../src/main/appRecon/recorder'
 import { attachLocators, captureLocator, chooseMatch, matchLocator, pagePath, type Candidate } from '../src/main/appRecon/rehearsal/locator'
 import { manualSteps } from '../src/main/appRecon/rehearsal/manual'
 import { livePage, type ManualAct } from '../src/main/appRecon/rehearsal/live'
-import { replayBoard, withoutSignIn } from '../src/main/appRecon/rehearsal/replay'
+import { controlAt, replayBoard, replayControl, withoutSignIn } from '../src/main/appRecon/rehearsal/replay'
+import { Pauser } from '../src/main/appRecon/rehearsal/pauser'
+import type { RehearsalPause } from '../src/shared/rehearsal'
 import type { Locator, Playbook, Step } from '../src/shared/appRecon'
 
 /**
@@ -286,5 +288,73 @@ describe.skipIf(!findChrome())('a saved path on a real page', () => {
     expect(res.ok).toBe(true)
     expect(await page.$eval('#search-2', (e) => (e as HTMLInputElement).value)).toBe('pears')
     expect(calls).toEqual([])
+  })
+})
+
+describe.skipIf(!findChrome())('a recording paused on a stale step (the person helps through a picture)', () => {
+  let browser: Browser
+  let page: Page
+  const dir = mkdtempSync(join(tmpdir(), 'vg-replay-pause-'))
+  beforeAll(async () => {
+    browser = await launch({ width: 900, height: 600, scale: 1, userDataDir: join(dir, 'profile') })
+    page = await browser.newPage()
+  }, 60000)
+  beforeEach(async () => {
+    await page.setContent(PAGE)
+  })
+  afterAll(async () => {
+    await browser?.close()
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 })
+  })
+
+  const control = (pauser: Pauser, seen: RehearsalPause[], held: string[]) =>
+    replayControl({
+      page, pauser, playbook: { version: 1, title: 't', startUrl: 'about:blank', steps: [{ id: 's1', beat: 0, kind: 'click', label: 'Save' }] },
+      board: () => undefined, pause: (p) => { if (p) seen.push(p) },
+      hold: () => held.push('hold'), resume: () => held.push('resume'),
+      redecide: async () => null, takeOver: async () => null
+    })
+  const step: Step = { id: 's1', beat: 0, kind: 'click', label: 'Save' }
+
+  it('shows a picture of the page; a click on it picks the control there, and the film was on hold meanwhile', async () => {
+    const pauser = new Pauser({ timeoutMs: 20000 })
+    const seen: RehearsalPause[] = []
+    const held: string[] = []
+    const c = control(pauser, seen, held)
+    const box = await page.$eval('#go', (e) => { const r = e.getBoundingClientRect(); return { fx: (r.x + r.width / 2) / innerWidth, fy: (r.y + r.height / 2) / innerHeight } })
+    const answer = c.saved.stuck(page, step, '"Save" was not found on the page')
+    await vi.waitFor(() => expect(seen.at(-1)?.mode).toBe('asking'), { timeout: 5000 })
+    expect(seen.at(-1)?.shot).toMatch(/^data:image\/jpeg;base64,/)
+    expect(pauser.answer(seen.at(-1)!.id, 'point')).toBe(true)
+    await vi.waitFor(() => expect(seen.at(-1)?.mode).toBe('pointing'), { timeout: 5000 })
+    expect(pauser.place(seen.at(-1)!.id, box)).toBe(true)
+    expect(await answer).toEqual({ selector: '#go' })
+    expect(held).toEqual(['hold', 'resume'])
+    expect(c.report.join(' ')).toMatch(/you pointed at it/)
+  })
+
+  it('nobody answers: skipped, said in the report, and the film goes on', async () => {
+    const pauser = new Pauser({ timeoutMs: 400 })
+    const held: string[] = []
+    const c = control(pauser, [], held)
+    expect(await c.saved.stuck(page, step, '"Save" was not found on the page')).toBe('skip')
+    expect(held).toEqual(['hold', 'resume'])
+    expect(c.report[0]).toMatch(/skipped while filming.*nobody answered within 0 seconds/)
+  })
+
+  it('a step done by hand in the rehearsal, and no window can be opened: skipped with that reason', async () => {
+    const c = control(new Pauser({ timeoutMs: 400 }), [], [])
+    expect(await c.saved.manual(page, { id: 's1', beat: 0, kind: 'handoff', manual: 'solve the puzzle' })).toBe('skip')
+    expect(c.report[0]).toMatch(/solve the puzzle.*could not be opened/)
+  })
+
+  it('finds the control under a spot, inside a shadow root too', async () => {
+    await page.evaluate(() => {
+      const host = document.createElement('div')
+      document.body.appendChild(host)
+      host.attachShadow({ mode: 'open' }).innerHTML = '<button id="deep" style="position:fixed;left:600px;top:500px">Deep</button>'
+    })
+    const sel = await controlAt(page, { fx: 610 / 900, fy: 510 / 600 })
+    expect(sel).toMatch(/>>> #deep$/)
   })
 })
