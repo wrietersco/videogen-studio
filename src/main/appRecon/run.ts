@@ -369,7 +369,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     // the sign-in of the rehearsal: cookies that only last while the browser is open were kept for this
     if (inp.replay) {
       const n = await loadSession(page, inp.replay.profileDir)
-      if (n) say(`Carried over the sign-in from your rehearsal (${n} cookie${n === 1 ? '' : 's'}).`)
+      if (n) say(`Carried over the sign-in from the step check (${n} cookie${n === 1 ? '' : 's'}).`)
     }
     await enforcePolicy(page, gate)
     followPopups(page, gate, (p) => prepare(p, redaction), say)
@@ -581,7 +581,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       const restored = inp.replay.dir ? await loadStartState(page, inp.replay.dir).catch(() => -1) : -1
       if (restored >= 0) {
         say(`Put back what the app had saved in the browser before the rehearsal (${restored} entr${restored === 1 ? 'y' : 'ies'}).`)
-        reuseNotes.push('What the app keeps in the browser was put back to how it was before the rehearsal, so the video starts the same way. Changes the rehearsal made on the app\u2019s own server stay.')
+        reuseNotes.push('What the app keeps in the browser was put back to how it was before your steps were checked, so the video starts the same way. Changes the check made on the app\u2019s own server stay.')
       }
       // still signed in from the rehearsal: the film does not sign in again
       const pw = inp.reuse.playbook.steps.find((st) => st.kind === 'type' && /\{\{secret:password\}\}/.test(st.text ?? ''))
@@ -591,7 +591,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
         const stillAsks = await page.$(pw.selector).then((h) => !!h).catch(() => false)
         if (!stillAsks) {
           reused = withoutSignIn(reused)
-          reuseNotes.push('You were still signed in from the rehearsal, so the video does not show signing in.')
+          reuseNotes.push('You were still signed in from the check of your steps, so the video does not show signing in.')
         }
         await openPage(page, inp.startUrl).catch(() => false)
       }
@@ -695,7 +695,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     }
     if (inp.rehearse) {
       writeFileSync(join(inp.runDir, 'rehearsal.json'), JSON.stringify(result ?? null, null, 2))
-      // the whole plan, so "record what you rehearsed" can use it as it is
+      // the whole plan, so the recording can use it as it is
       writeFileSync(join(inp.runDir, 'plan.json'), JSON.stringify(plan, null, 2))
       // the sign-in carries over to the recording: the profile stays, and cookies that end with the browser are kept with it
       const kept = profile ? 0 : await saveSession(page, join(inp.runDir, 'profile')).catch(() => 0)

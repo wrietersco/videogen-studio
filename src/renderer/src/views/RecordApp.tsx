@@ -694,8 +694,13 @@ function RunPanel({ live, onRevise, onClose, onReviewAnswered, onDecided, onHand
   const stages = live.checked ? CHECKED_STAGES : STAGES
   const idx = stages.findIndex((s) => s.id === live.stage)
   const done = live.result
+  const box = useRef<HTMLElement>(null)
+  // the progress is below a long form: a run that starts is brought into view
+  useEffect(() => {
+    box.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+  }, [live.runId])
   return (
-    <section className="card slide-up mt-6 p-5" aria-label="Recording progress">
+    <section ref={box} className="card slide-up mt-6 p-5" aria-label="Recording progress">
       <div className="flex items-center gap-3">
         <div className="text-base font-black">{done ? (done.status === 'done' ? (done.partial ? '◐ Your video is ready, with some steps left out' : '✅ Your video is ready') : done.status === 'cancelled' ? '⏹️ Stopped' : '⚠️ It did not finish') : '🤖 The app is driving a browser'}</div>
         <div className="flex-1" />
@@ -709,8 +714,9 @@ function RunPanel({ live, onRevise, onClose, onReviewAnswered, onDecided, onHand
           {stages.map((s, i) => (
             <li key={s.id} className={`flex items-center gap-2 text-sm ${i < idx ? 'text-ink/50' : i === idx ? 'font-bold' : 'text-ink/35'}`}>
               <span>{i < idx ? '✔' : i === idx ? '⏳' : '○'}</span>
-              {s.label}
-              {i === idx && <span className="text-xs font-normal text-ink/55">— {live.message}</span>}
+              {/* the check says where it is in its own words ("Checking your steps… 3 of 6"), in place of the name */}
+              {i === idx && s.id === 'check' ? <span aria-live="polite">{live.message}</span> : s.label}
+              {i === idx && s.id !== 'check' && <span className="text-xs font-normal text-ink/55">— {live.message}</span>}
             </li>
           ))}
         </ol>
@@ -755,7 +761,8 @@ function RunPanel({ live, onRevise, onClose, onReviewAnswered, onDecided, onHand
               <ul className="mt-1 list-disc space-y-0.5 pl-4">{done.rehearsal.report.map((n, i) => <li key={i}>{n}</li>)}</ul>
             </div>
           )}
-          {done.notes.length > 0 && <div className="mt-3 text-xs text-ink/55">{done.notes.join(' · ')}</div>}
+          {/* (what is already listed under "About your steps" is not said twice) */}
+          {done.notes.length > 0 && <div className="mt-3 text-xs text-ink/55">{done.notes.filter((n) => !done.rehearsal?.report.includes(n)).join(' · ')}</div>}
           {!!done.advisory?.length && <div className="mt-2 text-xs text-ink/55">Not enforced automatically: {done.advisory.join(' | ')}</div>}
           {!!done.blockedHosts?.length && <div className="mt-2 text-xs text-ink/55">The app also tried to reach: {done.blockedHosts.map((h) => `${h.host} (${h.count}×)`).join(', ')}. Untick “Stay on this app's sites” to allow other hosts.</div>}
           <div className="mt-3 text-xs text-ink/50">Watch the video before you share it: we hide what we can recognize as private, and nothing else.</div>

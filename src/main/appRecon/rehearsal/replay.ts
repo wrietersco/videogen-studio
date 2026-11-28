@@ -171,9 +171,9 @@ export function replayControl(deps: ReplayDeps): ReplayControl {
             ? `${note}Click on the picture where the thing this step means is. Filming is paused; it goes on once you have pointed.`
             : mode === 'doing'
               ? first === 'doing'
-                ? 'In the rehearsal you did this step yourself. A browser window opened on the same page: do it again there, then press Continue. Filming is paused meanwhile, so this part is not in the video.'
+                ? 'While your steps were checked, you did this one yourself. A browser window opened on the same page: do it again there, then press Continue. Filming is paused meanwhile, so this part is not in the video.'
                 : 'A browser window opened on the same page: do the step there, then press Continue. Filming is paused meanwhile, so this part is not in the video.'
-              : `${note}I could not do this the way it was rehearsed: ${why}. Filming is paused.`
+              : `${note}I could not do this the way it worked when it was checked: ${why}. Filming is paused.`
         note = ''
         const shot = mode === 'doing' ? undefined : await pictureOf(deps.page)
         const pause: RehearsalPause = { id, kind: 'problem', mode, stepId: at.stepId, ...(at.partId ? { partId: at.partId } : {}), status: 'failed', message, deadline: 0, ...(shot ? { shot } : {}) }
@@ -216,7 +216,7 @@ export function replayControl(deps: ReplayDeps): ReplayControl {
   const saved: SavedPathHooks = {
     redecide: deps.redecide,
     stuck: async (page, step, why) => {
-      set(step, 'failed', `Not found as rehearsed: ${why}`)
+      set(step, 'failed', `Not found as it was before: ${why}`)
       const a = await ask(step, 'asking', why)
       if (typeof a === 'object') {
         set(step, 'running', 'Doing it on what you pointed at')
@@ -228,7 +228,7 @@ export function replayControl(deps: ReplayDeps): ReplayControl {
       return a
     },
     manual: async (_page, step) => {
-      const a = await ask(step, 'doing', 'it was done by hand in the rehearsal')
+      const a = await ask(step, 'doing', 'you did it by hand during the check')
       if (a === 'done') report.push(`"${step.manual ?? wordsOf(step)}" was done by you again; that part is not in the film.`)
       return a === 'skip' ? 'skip' : 'done'
     }
@@ -244,7 +244,7 @@ export function replayControl(deps: ReplayDeps): ReplayControl {
       set(step, 'skipped', note ? `Skipped: ${note}` : 'Skipped')
       return
     }
-    set(step, 'done', note ?? 'Done as rehearsed')
+    set(step, 'done', note ?? 'Done as checked')
   }
   return { saved, onStep, report, board: () => board }
 }

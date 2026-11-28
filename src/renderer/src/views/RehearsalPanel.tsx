@@ -36,9 +36,9 @@ export function RehearsalPanel({ rehearsal }: { rehearsal: RehearsalView }) {
   const { board, pause } = rehearsal
   const recording = rehearsal.phase === 'record'
   const box = useRef<HTMLElement>(null)
-  // a step that needs the person is brought into view
+  // brought into view when it opens, and again for each step that needs the person
   useEffect(() => {
-    if (pause?.id) box.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+    box.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
   }, [pause?.id])
   return (
     <section ref={box} className="card slide-up mt-6 p-5" aria-label="Rehearsal">
