@@ -23,6 +23,7 @@ import { dropZone, freeDropArea } from './atomExec'
 import { pickByStructure, type PickSpec } from './pageModel'
 import { judgeLogin, type LoginVerdict } from './loginCheck'
 import { isInterstitial } from './explore'
+import { matchLocator, pagePath } from './rehearsal/locator'
 
 /**
  * Recorder — a screencast of the page, plus a timeline of what was done when.
@@ -87,15 +88,36 @@ export class FrameRecorder {
   private wallAt = 0
   private clockAt = 0
 
+  /** while the film is on hold: the film's clock stands still at this moment, and no pictures are kept */
+  private heldAt: number | null = null
+
   /** the film's clock (seconds, same origin as the wall clock) at a wall-clock moment */
   private clock(wall: number): number {
+    if (this.heldAt !== null) return this.heldAt
     return this.clockAt + (wall - this.wallAt) / this.speed
+  }
+
+  /** stops filming for a while (the person is helping with a step): the film goes on later as if no time had passed */
+  hold(): void {
+    if (this.heldAt !== null) return
+    this.heldAt = this.clock(Date.now() / 1000)
+  }
+
+  resume(): void {
+    if (this.heldAt === null) return
+    this.clockAt = this.heldAt
+    this.wallAt = Date.now() / 1000
+    this.heldAt = null
+  }
+
+  get held(): boolean {
+    return this.heldAt !== null
   }
 
   /** from now on, time passes `factor` times as fast in the film (1 = real time); frames and beat times follow the same clock */
   setSpeed(factor: number): void {
     const f = Math.max(1, Math.min(8, factor))
-    if (f === this.speed) return
+    if (f === this.speed || this.heldAt !== null) return
     const wall = Date.now() / 1000
     this.clockAt = this.clock(wall)
     this.wallAt = wall
@@ -135,11 +157,15 @@ export class FrameRecorder {
       // three pictures in flight at once keep the frame rate up while each one is being encoded
       const worker = async () => {
         while (this.rolling) {
+          if (this.heldAt !== null) {
+            await nap(60)
+            continue
+          }
           const ts = this.clock(Date.now() / 1000)
           // the clip is in page coordinates, not screen ones: once the page has been scrolled a clip at 0,0 is blank white, so it follows the view
           const at = await client.send('Page.getLayoutMetrics').then((m) => ({ x: m.cssVisualViewport?.pageX ?? 0, y: m.cssVisualViewport?.pageY ?? 0 })).catch(() => ({ x: 0, y: 0 }))
           const shot = await client.send('Page.captureScreenshot', { format: 'jpeg', quality: 90, optimizeForSpeed: true, clip: { ...clip, x: at.x, y: at.y } }).catch(() => null)
-          if (!shot) {
+          if (!shot || this.heldAt !== null) {
             await nap(30)
             continue
           }
@@ -154,6 +180,10 @@ export class FrameRecorder {
       return
     }
     this.client.on('Page.screencastFrame', (f) => {
+      if (this.heldAt !== null) {
+        void this.client?.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => undefined)
+        return
+      }
       const n = ++this.n
       this.frames.push({ n, ts: this.clock(f.metadata.timestamp ?? Date.now() / 1000) })
       this.writes.push(writeFile(join(this.dir, `f${String(n).padStart(6, '0')}.jpg`), Buffer.from(f.data, 'base64')))
@@ -210,6 +240,24 @@ export interface RunOptions {
   repair?: boolean
   /** called after each beat (the rehearsal looks at the page the beat ended on) */
   afterBeat?: (beat: number) => Promise<void>
+  /** a rehearsed path: what to do when a saved control is not there any more (see SavedPathHooks) */
+  saved?: SavedPathHooks
+  /** told as each step starts and ends (the step list beside the browser) */
+  onStep?: (step: Step, state: 'running' | 'done' | 'skipped', note?: string) => void
+}
+
+/**
+ * Replaying a rehearsed path. Each step's saved control (`step.at`) is used as it is; when the page no longer has it
+ * (a pop-up, changed data, another layout) the step is decided again (`redecide`), and when that fails too the person is
+ * asked (`stuck`), as in a rehearsal: they point at it, do it themselves, or it is skipped once nobody answers.
+ */
+export interface SavedPathHooks {
+  /** the step decided afresh, by its words: an address, or null */
+  redecide: (page: Page, step: Step) => Promise<string | null>
+  /** the person's answer: the control they pointed at, 'done' (they did it themselves), or 'skip' (also when nobody answered) */
+  stuck: (page: Page, step: Step, why: string) => Promise<{ selector: string } | 'done' | 'skip'>
+  /** a step the rehearsal could only note as done by hand: the person does it again, or it is skipped */
+  manual: (page: Page, step: Step) => Promise<'done' | 'skip'>
 }
 
 export interface RunResult {
@@ -228,6 +276,8 @@ export interface RunResult {
   stuck?: Array<{ from: number; to: number }>
   /** pop-ups and banners that were closed on the way ("s4: closed the cookie banner by pressing "Only necessary"") */
   closed?: string[]
+  /** a rehearsed path: how each saved control was found again ("s3: by role", "s5: decided again", "s6: you pointed at it") */
+  replayed?: Array<{ step: string; label: string; how: 'saved' | 'redecided' | 'pointed' | 'by-hand' | 'skipped'; by?: string }>
   /** steps that were done but the page did not show any effect (never to be narrated as having worked) */
   unverified?: Array<{ step: string; label: string; why: string }>
 }
@@ -408,6 +458,64 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
   const skipStep = (step: Step, why: string) => {
     skipped.push({ step: step.id, label: step.label ?? step.find?.target ?? step.selector ?? '', why })
     say(step.id, `SKIPPED: ${why}`)
+    o.onStep?.(step, 'skipped', why)
+  }
+  const replayed: NonNullable<RunResult['replayed']> = []
+  /** time spent waiting for the person (the film is on hold then, so it does not count towards a beat's length) */
+  let pausedMs = 0
+  const helped = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const t0 = Date.now()
+    try {
+      return await fn()
+    } finally {
+      pausedMs += Date.now() - t0
+    }
+  }
+  /**
+   * A rehearsed step: the control saved for it, else the step decided again by its words, else the person is asked.
+   * 'gone': the step is not to be done here (the person did it themselves, or it was skipped and reported).
+   */
+  const fromSaved = async (step: Step, saved: SavedPathHooks): Promise<Rect | 'gone'> => {
+    const name = step.label ?? step.at?.name ?? step.find?.target ?? step.at?.text ?? 'the control'
+    const m = await matchLocator(page, step.at!, 3000).catch(() => null)
+    if (m) {
+      const r = await rectOf(m.css)
+      if (r) {
+        step.selector = m.css
+        replayed.push({ step: step.id, label: name, how: 'saved', by: m.by })
+        return r
+      }
+    }
+    say(step.id, `the saved "${name}" is not on the page as it was in the rehearsal; deciding this step again`)
+    const again = await saved.redecide(page, step).catch(() => null)
+    if (again) {
+      const r = await rectOf(again)
+      if (r) {
+        step.selector = again
+        replayed.push({ step: step.id, label: name, how: 'redecided' })
+        say(step.id, `found "${name}" again by its words`)
+        return r
+      }
+    }
+    const answer = await helped(() => saved.stuck(page, step, `"${name}" was not found on the page`)).catch(() => 'skip' as const)
+    if (typeof answer === 'object') {
+      const r = await rectOf(answer.selector)
+      if (r) {
+        step.selector = answer.selector
+        replayed.push({ step: step.id, label: name, how: 'pointed' })
+        say(step.id, `you pointed at "${name}"`)
+        return r
+      }
+    }
+    if (answer === 'done') {
+      replayed.push({ step: step.id, label: name, how: 'by-hand' })
+      say(step.id, `you did "${name}" yourself (not filmed)`)
+      o.onStep?.(step, 'done', 'You did this yourself')
+      return 'gone'
+    }
+    replayed.push({ step: step.id, label: name, how: 'skipped' })
+    skipStep(step, `"${name}" was not on the page any more, and it could not be found again`)
+    return 'gone'
   }
   const closedAll: string[] = []
   const unverified: NonNullable<RunResult['unverified']> = []
@@ -461,6 +569,7 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
   let lastSel: string | undefined
   /** where a step's target is now; 'gone' (repair mode only) when it cannot be found any more */
   const locate = async (step: Step): Promise<Rect | 'gone' | null> => {
+    if (step.at && o.saved) return fromSaved(step, o.saved)
     // a step the person wrote is found by what they called the control, so a page that moved or redrew still works
     if (step.find) {
       const { found } = await findElement(page, step.find, 8000)
@@ -488,6 +597,7 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
   for (const beat of beatIds) {
     const startedAt = t()
     const startMs = Date.now()
+    const pausedBefore = pausedMs
     let focus: (Rect & { zoom: number }) | undefined
     let focusKind: Step['focus']
     let focusRect: Rect | null = null
@@ -498,6 +608,7 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
       env.pace = step.fast && pace > 0 ? pace * 0.3 : pace
       // ... and shown three times as fast in the film (the screen still shows every press and the result)
       o.recorder?.setSpeed(step.fast && pace > 0 ? 3 : 1)
+      o.onStep?.(step, 'running')
       try {
         await sweep(step)
         if (step.kind === 'goto') {
@@ -544,7 +655,8 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
           // a pick by place or by value ("the cheapest jacket") is decided again on the page as it is now
           let pickNote = ''
           let pickVerb: string | undefined
-          if (/^\{"pick"/.test(step.text ?? '')) {
+          // (a rehearsed pick uses the very control the rehearsal chose)
+          if (/^\{"pick"/.test(step.text ?? '') && !(step.at && o.saved)) {
             try {
               const parsed = JSON.parse(step.text!) as { pick: PickSpec; verb?: string }
               pickVerb = parsed.verb
@@ -769,9 +881,22 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
           say(step.id, 'looked at the result')
         } else if (step.kind === 'wait') {
           await sleep(((step.expect ? 0 : 800) + (step.holdMs ?? 0)) * pace)
+        } else if (step.kind === 'handoff' && step.manual && o.saved) {
+          // done by hand in the rehearsal: the person does it again (the film is on hold meanwhile), or it is skipped
+          const saved = o.saved
+          const a = await helped(() => saved.manual(page, step)).catch(() => 'skip' as const)
+          replayed.push({ step: step.id, label: step.manual, how: a === 'done' ? 'by-hand' : 'skipped' })
+          if (a === 'skip') { skipStep(step, `"${step.manual}" was done by hand in the rehearsal, and nobody did it this time`); continue }
+          say(step.id, `you did "${step.manual}" yourself (not filmed)`)
         } else if (step.kind === 'handoff') {
           say(step.id, 'waiting for a person')
           await o.onHandoff?.(step)
+        }
+        // a rehearsed step that took the page elsewhere: the next step is only tried once it is there
+        if (step.waitFor && o.saved) {
+          const want = step.waitFor.path
+          const there = () => { const now = pagePath(page.url()); return now === want || now.replace(/[?#].*$/, '') === want.replace(/[?#].*$/, '') }
+          if (!(await waitFor(async () => there(), 6000))) say(step.id, `the page did not reach ${want} as in the rehearsal (it is on ${pagePath(page.url())}); carrying on`)
         }
         const problem = await checkExpect(step)
         if (problem && step.intent === 'logout') {
@@ -784,6 +909,7 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
         } else if (problem) return { ok: false, failure: `${step.id}: ${problem}`, beats, navigations, log, redactionMisses: misses }
         await sleep(200 * pace)
         await verify(step.id)
+        if (!skipped.some((k) => k.step === step.id)) o.onStep?.(step, 'done')
         if (step.focus) focusKind = step.focus
         if (step.focus === 'banner') {
           focusRect = await page.evaluate(() => {
@@ -810,7 +936,7 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
     o.recorder?.setSpeed(1)
     // hold the beat for as long as its narration needs
     const need = (o.beatMinSec?.get(beat) ?? 0) * 1000
-    const left = need - (Date.now() - startMs)
+    const left = need - (Date.now() - startMs - (pausedMs - pausedBefore))
     if (left > 0 && pace !== 0) await sleep(left)
     if (focusKind && focusKind !== 'page' && focusRect) focus = { ...focusRect, zoom: 1 }
     // what the screen looks like at the end of the beat (to see later whether the film ever left one screen)
@@ -834,5 +960,5 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
     if (j - i >= 2 && seenViews.slice(i + 1, j + 1).some((v) => v.acted)) stuck.push({ from: seenViews[i].beat, to: seenViews[j].beat })
     i = j + 1
   }
-  return { ok: true, beats, navigations, log, redactionMisses: misses, ...(skipped.length ? { skipped } : {}), ...(stuck.length ? { stuck } : {}), ...(closedAll.length ? { closed: closedAll } : {}), ...(unverified.length ? { unverified } : {}), ...(o.repair ? { playbook: { ...playbook, steps: kept }, repairs } : {}) }
+  return { ok: true, beats, navigations, log, redactionMisses: misses, ...(skipped.length ? { skipped } : {}), ...(stuck.length ? { stuck } : {}), ...(closedAll.length ? { closed: closedAll } : {}), ...(unverified.length ? { unverified } : {}), ...(replayed.length ? { replayed } : {}), ...(o.repair ? { playbook: { ...playbook, steps: kept }, repairs } : {}) }
 }

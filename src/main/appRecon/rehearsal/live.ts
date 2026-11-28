@@ -3,6 +3,7 @@
 import type { ElementHandle, Frame, Page } from 'puppeteer-core'
 import type { Rect } from '@shared/appRecon'
 import { deepEval, deepRect, deepSelectorOf, frameOffset, framesOf } from '../deep'
+import { installHelpers } from './locator'
 
 /**
  * What the rehearsal draws on, and hears from, the visible browser window: the ring on the next target, a short line at the
@@ -31,15 +32,41 @@ export interface LivePage {
   front(): Promise<void>
   /** the words a control carries: its text, its names, and what it is set to ('' when it is gone) */
   describe(selector: string): Promise<string>
-  /** looks for what the person did since the last look; with `pick`, pointing is on: hovering outlines, a click chooses */
-  watch(pick: boolean): Promise<{ picked?: Picked; active: boolean }>
+  /**
+   * looks for what the person did since the last look; with `pick`, pointing is on: hovering outlines, a click chooses.
+   * With `record`, what they click, type and choose themselves is written down (`acts`), so "I'll do it" can be replayed.
+   */
+  watch(pick: boolean, record?: boolean): Promise<{ picked?: Picked; active: boolean; acts?: ManualAct[] }>
   stopWatching(): Promise<void>
 }
 
 export const RING_MS = 500
 
+/**
+ * Something the person did by hand in the browser, as the page saw it. A password box is never read: only that something
+ * was typed into one (`secret`), which makes the step one the person has to do again themselves.
+ */
+export interface ManualAct {
+  kind: 'click' | 'type' | 'select' | 'enter'
+  css: string
+  role: string
+  name: string
+  text: string
+  tag: string
+  /** what was typed, or the entry chosen in a list */
+  value?: string
+  secret?: boolean
+  x: number
+  y: number
+  vw: number
+  vh: number
+  path: string
+}
+
 interface Watch {
   pick: boolean
+  record: boolean
+  acts: ManualAct[]
   act: boolean
   el: Element | null
   x: number
@@ -48,10 +75,10 @@ interface Watch {
 }
 
 /** in the page: listens for the person (installed once per document; `pick` switches pointing on and off) */
-function installWatch(pick: boolean): void {
-  const w = window as unknown as { __vgR?: Watch }
+function installWatch(pick: boolean, record: boolean): void {
+  const w = window as unknown as { __vgR?: Watch; __vgDid?: (json: string) => void; __vgLoc?: { describe(el: Element): { role: string; name: string; text: string; tag: string }; path(el: Element): string } }
   if (!w.__vgR) {
-    const s: Watch = (w.__vgR = { pick: false, act: false, el: null, x: 0, y: 0 })
+    const s: Watch = (w.__vgR = { pick: false, record: false, acts: [], act: false, el: null, x: 0, y: 0 })
     const target = (e: Event): Element | null => {
       const path = (e.composedPath ? e.composedPath() : [e.target]).filter((n): n is Element => n instanceof Element)
       const control = 'a,button,input,select,textarea,label,summary,option,[onclick],[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=switch],[role=radio]'
@@ -72,6 +99,42 @@ function installWatch(pick: boolean): void {
       Object.assign(s.box.style, { left: `${r.left - 3}px`, top: `${r.top - 3}px`, width: `${r.width + 6}px`, height: `${r.height + 6}px` })
     }, true)
     for (const kind of ['keydown', 'wheel', 'scroll', 'input', 'pointerdown']) addEventListener(kind, () => { s.act = true }, true)
+    // "I'll do it": what the person does is written down as it happens; it goes straight to the app when it can, because a
+    // click that opens another page takes this page's memory with it
+    const SECRET = /password|passcode|one-time-code/i
+    const note = (kind: ManualAct['kind'], el: Element, extra: Partial<ManualAct> = {}) => {
+      if (!s.record || s.pick || !w.__vgLoc || el.closest('[data-vg-ui]')) return
+      const r = el.getBoundingClientRect()
+      const act: ManualAct = { kind, css: w.__vgLoc.path(el), ...w.__vgLoc.describe(el), x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), vw: innerWidth, vh: innerHeight, path: location.pathname + location.search + location.hash, ...extra }
+      if (w.__vgDid) w.__vgDid(JSON.stringify(act))
+      else s.acts.push(act)
+    }
+    const boxValue = (el: Element): Partial<ManualAct> => {
+      const i = el as HTMLInputElement
+      return SECRET.test(i.type || '') || SECRET.test(i.autocomplete || '') ? { secret: true } : { value: i.value }
+    }
+    const TYPED = 'input:not([type=button]):not([type=submit]):not([type=reset]):not([type=checkbox]):not([type=radio]):not([type=image]):not([type=file]),textarea'
+    addEventListener('click', (e) => {
+      const el = target(e)
+      // a click into a box or a list is part of typing into it or choosing in it, which is written down on its own
+      if (el && !el.matches(`${TYPED},select,option,[contenteditable=""],[contenteditable=true]`)) note('click', el)
+    }, true)
+    addEventListener('change', (e) => {
+      const el = e.target instanceof Element ? e.target : null
+      if (!el) return
+      if (el.tagName === 'SELECT') {
+        const sel = el as HTMLSelectElement
+        note('select', el, { value: sel.selectedOptions[0]?.text.trim() ?? sel.value })
+      } else if (el.matches(TYPED)) note('type', el, boxValue(el))
+    }, true)
+    addEventListener('keydown', (e) => {
+      const el = e.target instanceof Element ? e.target : null
+      // the box's own text is written down first (Enter can send the form before "change" fires)
+      if (e.key === 'Enter' && el && el.matches(TYPED) && el.tagName !== 'TEXTAREA') {
+        note('type', el, boxValue(el))
+        note('enter', el)
+      }
+    }, true)
     // while pointing, the press is the person's answer: the page must not act on it
     for (const kind of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'touchstart', 'touchend', 'click', 'dblclick', 'auxclick', 'contextmenu']) {
       addEventListener(kind, (e) => {
@@ -89,12 +152,26 @@ function installWatch(pick: boolean): void {
     }
   }
   const s = w.__vgR
+  s.record = record
   // a choice not yet collected is kept: switching pointing back on must not lose it
   s.pick = pick && !s.el
   if (!s.pick) s.box?.remove()
 }
 
 export function livePage(page: Page): LivePage {
+  /** what the person did by hand, as it reached the app */
+  const did: ManualAct[] = []
+  let bound: Promise<void> | null = null
+  const bind = () =>
+    (bound ??= page
+      .exposeFunction('__vgDid', (json: string) => {
+        try {
+          did.push(JSON.parse(json) as ManualAct)
+        } catch {
+          /* not ours */
+        }
+      })
+      .catch(() => undefined))
   const drop = (kind: string) => page.evaluate((k) => document.querySelectorAll(`[data-vg-ui="${k}"]`).forEach((e) => e.remove()), kind).catch(() => undefined)
   const readPick = async (frame: Frame): Promise<Picked | undefined> => {
     const handle = await frame.evaluateHandle(() => (window as unknown as { __vgR?: Watch }).__vgR?.el ?? null).catch(() => null)
@@ -167,19 +244,24 @@ export function livePage(page: Page): LivePage {
     async front() {
       await page.bringToFront().catch(() => undefined)
     },
-    async watch(pick) {
+    async watch(pick, record = false) {
       let active = false
       let picked: Picked | undefined
+      if (record) await bind()
       for (const frame of framesOf(page)) {
-        await frame.evaluate(installWatch, pick && !picked).catch(() => undefined)
+        if (record) await frame.evaluate(installHelpers).catch(() => undefined)
+        await frame.evaluate(installWatch, pick && !picked, record).catch(() => undefined)
         const act = await frame.evaluate(() => { const s = (window as unknown as { __vgR?: Watch }).__vgR; const a = !!s?.act; if (s) s.act = false; return a }).catch(() => false)
         active = active || act
         if (pick && !picked) picked = await readPick(frame)
+        // what was written down in a page that could not reach the app directly
+        if (record) did.push(...(await frame.evaluate(() => { const s = (window as unknown as { __vgR?: Watch }).__vgR; const a = s?.acts ?? []; if (s) s.acts = []; return a }).catch(() => [] as ManualAct[])))
       }
-      return { active, ...(picked ? { picked } : {}) }
+      const acts = record ? did.splice(0) : []
+      return { active, ...(picked ? { picked } : {}), ...(acts.length ? { acts } : {}) }
     },
     async stopWatching() {
-      for (const frame of framesOf(page)) await frame.evaluate(() => { const s = (window as unknown as { __vgR?: Watch }).__vgR; if (s) { s.pick = false; s.el = null; s.box?.remove() } }).catch(() => undefined)
+      for (const frame of framesOf(page)) await frame.evaluate(() => { const s = (window as unknown as { __vgR?: Watch }).__vgR; if (s) { s.pick = false; s.record = false; s.el = null; s.box?.remove() } }).catch(() => undefined)
       await drop('pick')
     }
   }

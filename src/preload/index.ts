@@ -162,6 +162,7 @@ const api = {
     pickStyle: (kind: 'images' | 'video') => ipcRenderer.invoke('apprec:pickStyle', kind),
     signInOnce: (id: string) => ipcRenderer.invoke('apprec:signInOnce', id),
     rehearse: (id: string) => ipcRenderer.invoke('apprec:rehearse', id),
+    replay: (id: string) => ipcRenderer.invoke('apprec:replay', id),
     rehearsalAnswer: (pauseId: string, answer: string) => ipcRenderer.invoke('apprec:rehearsalAnswer', pauseId, answer),
     takeover: () => ipcRenderer.invoke('apprec:takeover'),
     cancel: () => ipcRenderer.invoke('apprec:cancel'),

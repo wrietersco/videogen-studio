@@ -102,6 +102,8 @@ interface Live {
   report: PariReport | null
   /** set while (and after) a rehearsal: its step list and the question it is waiting on */
   rehearsal?: { board: RehearsalBoard | null; pause: RehearsalPause | null }
+  /** the video is being made by repeating a rehearsal: the step list shows beside the usual progress */
+  replay?: boolean
 }
 
 export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => void }) {
@@ -125,7 +127,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
     setRuns(s.runs)
     setAi(s.ai)
     setYoutube(s.youtube ?? { ready: true })
-    if (s.current) setLive((l) => l ?? { runId: s.current!.runId, stage: 'explore', message: 'Running…', logs: [], handoff: null, review: null, result: null, plan: null, checks: {}, decide: null, report: null, ...(s.current!.rehearsal ? { rehearsal: s.current!.rehearsal } : {}) })
+    if (s.current) setLive((l) => l ?? { runId: s.current!.runId, stage: 'explore', message: 'Running…', logs: [], handoff: null, review: null, result: null, plan: null, checks: {}, decide: null, report: null, ...(s.current!.rehearsal ? { rehearsal: s.current!.rehearsal } : {}), ...(s.current!.replay ? { replay: true } : {}) })
     return s
   }, [])
 
@@ -140,7 +142,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
         if (e.auto) return setLive((l) => (l && l.runId === e.runId ? { ...l, logs: [...l.logs.slice(-40), ...autopilotLines(e.requests)] } : l))
         return setLive((l) => (l && l.runId === e.runId ? { ...l, decide: e.requests } : l))
       }
-      if (e.kind === 'started') setLive({ runId: e.runId, stage: 'explore', message: 'Starting…', logs: [], handoff: null, review: null, result: null, plan: null, checks: {}, decide: null, report: null, ...(e.rehearsal ? { rehearsal: { board: null, pause: null } } : {}) })
+      if (e.kind === 'started') setLive({ runId: e.runId, stage: 'explore', message: 'Starting…', logs: [], handoff: null, review: null, result: null, plan: null, checks: {}, decide: null, report: null, ...(e.rehearsal ? { rehearsal: { board: null, pause: null } } : {}), ...(e.replay ? { replay: true } : {}) })
       else if (e.kind === 'rehearsal') setLive((l) => (l && l.runId === e.runId ? { ...l, rehearsal: { pause: l.rehearsal?.pause ?? null, board: e.board } } : l))
       else if (e.kind === 'rehearsal-pause') setLive((l) => (l && l.runId === e.runId ? { ...l, rehearsal: { board: l.rehearsal?.board ?? null, pause: e.pause } } : l))
       else if (e.kind === 'stage') setLive((l) => (l && l.runId === e.runId ? { ...l, stage: e.stage, message: e.message } : l))
@@ -239,6 +241,15 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
     if (!r.ok) setError(r.error)
   }
 
+  /** makes the video by repeating the newest finished rehearsal (temporary: Phase 3 makes this what "Make my video" does) */
+  const replay = async () => {
+    const app = await save()
+    if (!app) return
+    setLive(null)
+    const r = await api.appRec.replay(app.id)
+    if (!r.ok) setError(r.error)
+  }
+
   const attach = async () => {
     const r = await api.appRec.attach()
     if (r.ok) set('document', r.document)
@@ -246,6 +257,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
   }
 
   const myRuns = runs.filter((r) => r.appId === form.id && r.kind !== 'rehearsal')
+  const hasRehearsal = runs.some((r) => r.appId === form.id && r.kind === 'rehearsal' && r.status === 'done')
 
   return (
     <div className="page-bg h-full overflow-y-auto">
@@ -543,6 +555,11 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
           <button onClick={rehearse} disabled={running || saving || !form.url.trim()} title="Tries your steps for real in a browser window, so you can fix the ones that fail. No video is made." className="btn-ghost !py-3">
             🎭 Rehearse
           </button>
+          {hasRehearsal && (
+            <button onClick={replay} disabled={running || saving || !form.url.trim()} title="Makes the video by doing exactly what worked in your last rehearsal, signed in the same way. If something is not where it was, you can help in the browser window." className="btn-ghost !py-3">
+              🎬 Record what I rehearsed
+            </button>
+          )}
           <button onClick={save} disabled={running || saving || !form.url.trim()} className="btn-ghost !py-3">
             💾 Save app
           </button>
@@ -563,8 +580,8 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
           )}
         </div>
 
-        {live?.rehearsal && <RehearsalPanel live={{ ...live, rehearsal: live.rehearsal }} onClose={() => setLive(null)} onHandoffDone={() => setLive((l) => (l ? { ...l, handoff: null } : l))} />}
-        {live && !live.rehearsal && <RunPanel live={live} onRevise={revise} onClose={() => setLive(null)} onReviewAnswered={() => setLive((l) => (l ? { ...l, review: null } : l))} onDecided={() => setLive((l) => (l ? { ...l, decide: null } : l))} onHandoffDone={() => setLive((l) => (l ? { ...l, handoff: null } : l))} />}
+        {live?.rehearsal && !(live.replay && live.result) && <RehearsalPanel replay={live.replay} live={{ ...live, rehearsal: live.rehearsal }} onClose={() => setLive(null)} onHandoffDone={() => setLive((l) => (l ? { ...l, handoff: null } : l))} />}
+        {live && (!live.rehearsal || live.replay) && <RunPanel live={live} onRevise={revise} onClose={() => setLive(null)} onReviewAnswered={() => setLive((l) => (l ? { ...l, review: null } : l))} onDecided={() => setLive((l) => (l ? { ...l, decide: null } : l))} onHandoffDone={() => setLive((l) => (l ? { ...l, handoff: null } : l))} />}
 
         {myRuns.length > 0 && (
           <div className="mt-8">

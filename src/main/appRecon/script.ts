@@ -244,7 +244,7 @@ async function visionFind(page: Page, find: FindSpec, said: string, vision: Visi
 }
 
 /** finds the control a step means: by its name, then looser, then behind a folded panel, then by a model looking at the screen */
-async function locateControl(page: Page, atom: { find: FindSpec; label: string }, o: { relaxed: boolean; said: string; vision?: VisionPick; gate: PolicyGate; log: (m: string) => void }): Promise<Located> {
+export async function locateControl(page: Page, atom: { find: FindSpec; label: string }, o: { relaxed: boolean; said: string; vision?: VisionPick; gate: PolicyGate; log: (m: string) => void }): Promise<Located> {
   const prep: Located['prep'] = []
   let { found, miss } = await findElement(page, atom.find, o.relaxed ? 2500 : 7000)
   if (found) return { found, prep }

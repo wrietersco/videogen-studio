@@ -5,7 +5,8 @@ import { performScript, scriptStats, type Aim, type ItemResult, type ScriptInput
 import type { ScriptItem } from '../stepScript'
 import { realWorldEffect } from './effects'
 import { performPointed, picksNeeded, type Fixed } from './fix'
-import type { LivePage, Picked } from './live'
+import type { LivePage, ManualAct, Picked } from './live'
+import { byHand, manualSteps } from './manual'
 import type { Pauser, Waited } from './pauser'
 import { carriesValue, namedValue } from './value'
 
@@ -37,6 +38,8 @@ export interface RehearsalDeps extends RehearsalHooks {
   perform?: typeof performScript
   fix?: typeof performPointed
   secrets?: string[]
+  /** told about each control just before it is used, so the saved path can name it exactly (locator.ts) */
+  remember?: (selector: string) => Promise<void>
 }
 
 export type RehearseInput = Pick<ScriptInput, 'page' | 'gate' | 'script' | 'log' | 'signal' | 'vision' | 'planGoal'>
@@ -149,7 +152,9 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
   /** the control last used for the action in hand: what it was called, and the words on it just before */
   let used: { selector: string; name: string; words: string } | null = null
   const note = async (t: Parameters<Aim>[0]) => {
-    if (t.selector) used = { selector: t.selector, name: t.label, words: await live.describe(t.selector) }
+    if (!t.selector) return
+    used = { selector: t.selector, name: t.label, words: await live.describe(t.selector) }
+    await deps.remember?.(t.selector).catch(() => undefined)
   }
 
   const aim: Aim = async (t) => {
@@ -209,6 +214,8 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
     let triedOn: Picked[] = []
     let mode: PauseMode = 'asking'
     const picks: Picked[] = []
+    /** what the person did by hand while "I'll do it" was on */
+    const acts: ManualAct[] = []
     move(stepId, partId, verdict.status === 'done' ? 'unsure' : verdict.status, did || verdict.why)
     const leave = async (r: Settled) => {
       deps.pause(null)
@@ -249,7 +256,8 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
           mode === 'asking'
             ? undefined
             : async () => {
-                const seen = await live.watch(mode === 'pointing')
+                const seen = await live.watch(mode === 'pointing', mode === 'doing')
+                if (seen.acts) acts.push(...seen.acts)
                 return { active: seen.active, ...(seen.picked ? { event: seen.picked } : {}) }
               }
       })
@@ -261,12 +269,18 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
       if (got.type === 'answer') {
         if (got.answer === 'skip') return giveUp(false)
         if (got.answer === 'continue') {
-          move(stepId, partId, 'done', 'You did this yourself')
-          report(`Step ${numberOf(item)} ("${item.said.slice(0, 80)}"): you did it yourself.`)
-          return leave({ how: 'manual' })
+          // the last things done may not have been collected yet
+          const tail = await live.watch(false, true).catch(() => ({ acts: undefined }))
+          if (tail.acts) acts.push(...tail.acts)
+          const steps = manualSteps(acts)
+          const asked = (atom ? actionWords(atom) : item.said).slice(0, 160)
+          move(stepId, partId, 'done', steps ? 'You did this yourself (saved, so the recording can repeat it)' : 'You did this yourself')
+          report(`Step ${numberOf(item)} ("${item.said.slice(0, 80)}"): you did it yourself${steps ? '' : '; the recording will ask you to do it again'}.`)
+          return leave({ how: 'manual', fixed: { steps: steps ?? [byHand(asked)], did: 'You did this yourself', changed: true } })
         }
         await live.stopWatching()
         picks.length = 0
+        acts.length = 0
         mode = got.answer === 'point' ? 'pointing' : 'doing'
         continue
       }

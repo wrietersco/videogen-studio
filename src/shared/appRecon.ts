@@ -139,6 +139,28 @@ export type FindSpec = z.infer<typeof FindSpec>
  * The kinds a recorded step can have. The second row is the atom contract (see `Atom` below): a step of one of those kinds
  * carries its details as JSON in `text` (the same way a 'mark' step does) and the words the person used in `label`/`find`.
  */
+/**
+ * Where a control was when a rehearsal used it, several ways over, so the recording can find exactly that control again
+ * without deciding anything: its role and accessible name, the words on it, its address in the page, and (only when it has
+ * no words at all) where it sat on the screen.
+ */
+export const Locator = z.object({
+  /** button, link, textbox, combobox, checkbox ... (the ARIA role, or what the tag implies) */
+  role: z.string().optional(),
+  /** what a screen reader calls it */
+  name: z.string().optional(),
+  /** the words shown on it */
+  text: z.string().optional(),
+  tag: z.string().optional(),
+  /** its address (deep.ts) */
+  css: z.string().optional(),
+  /** its middle in the page's view, and the size of that view */
+  point: z.object({ x: z.number(), y: z.number(), vw: z.number(), vh: z.number() }).optional(),
+  /** the page it was on (path, query and hash) */
+  path: z.string().optional()
+})
+export type Locator = z.infer<typeof Locator>
+
 export const StepKind = z.enum([
   'goto', 'type', 'click', 'press', 'wait', 'expect', 'handoff', 'scroll', 'reveal', 'select', 'scrollto', 'hover', 'mark',
   'key', 'drag', 'dblclick', 'slider', 'date', 'scrolluntil', 'whenever', 'pick'
@@ -174,7 +196,13 @@ export const Step = z.object({
   /** a type step: select what the box holds and type over it (false adds to it); a code editor or contenteditable is only replaced when true */
   replace: z.boolean().optional(),
   /** a type step: type into whatever has focus now (a palette that a key opened, an inline edit); `find` is the fallback */
-  focused: z.boolean().optional()
+  focused: z.boolean().optional(),
+  /** a rehearsed step: the exact control that was used (tried before `find`, which is then only the fallback) */
+  at: Locator.optional(),
+  /** a rehearsed step: once done, the page should be on this address (path, query and hash); waited for, never a reason to stop */
+  waitFor: z.object({ path: z.string() }).optional(),
+  /** a 'handoff' step the person did by hand in the rehearsal that could not be saved as actions: their words for it */
+  manual: z.string().optional()
 })
 export type Step = z.infer<typeof Step>
 

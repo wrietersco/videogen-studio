@@ -155,7 +155,7 @@ export interface ReviewEdits {
 }
 
 export type RunEvent =
-  | { kind: 'started'; runId: string; appId: string; rehearsal?: boolean }
+  | { kind: 'started'; runId: string; appId: string; rehearsal?: boolean; replay?: boolean }
   /** a rehearsal's step list, each time a status changes */
   | { kind: 'rehearsal'; runId: string; board: RehearsalBoard }
   /** a rehearsal is waiting for the person (null: it no longer is) */
