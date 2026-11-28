@@ -129,6 +129,7 @@ export function actionWords(a: Atom): string {
 }
 
 const numberOf = (item: ScriptItem): number => item.written ?? item.n
+const UNPLACED = 'I am not sure what this means yet: I will try it on the page'
 const ONLY_SAYS = (item: ScriptItem): boolean => !item.atoms.length && !item.goal && (!!item.narration || !!item.explain) && !item.unread.length
 
 export function boardFor(items: ScriptItem[]): RehearsalBoard {
@@ -136,7 +137,10 @@ export function boardFor(items: ScriptItem[]): RehearsalBoard {
     const id = `s${i + 1}`
     const part = (k: number, asked: string): RehearsalPart => ({ id: `${id}.${k + 1}`, asked, status: 'pending', did: '' })
     const asks = item.login ? ['Sign in'] : [...item.atoms.map(actionWords), ...item.unread]
-    return { id, n: numberOf(item), asked: item.said, status: 'pending', did: '', parts: (asks.length ? asks : [item.goal ?? item.said]).map((a, k) => part(k, a)) }
+    const parts = (asks.length ? asks : [item.goal ?? item.said]).map((a, k) => part(k, a))
+    // what the brief reader could not place starts as "not sure": it is tried on the page, and asked about if that fails
+    if (item.unplaced) return { id, n: numberOf(item), asked: item.said, status: 'unsure', did: UNPLACED, parts: parts.map((p) => ({ ...p, status: 'unsure' as const, did: UNPLACED })) }
+    return { id, n: numberOf(item), asked: item.said, status: 'pending', did: '', parts }
   })
   return { steps, finished: false, report: [] }
 }
@@ -180,8 +184,10 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
   /** the part being worked on, and what the person answered about its effect */
   let here: { stepId: string; partId: string; goal?: boolean; approved: Set<string>; declined: string | null } = { stepId: '', partId: '', approved: new Set(), declined: null }
 
+  /** how far everything had got when each step began, so a changed step can be started from again */
+  const marks: Array<{ results: number; skipped: number; fixes: number; report: number; captured: number; last?: string }> = []
   /** a step that has run (or is running) can be changed; signing in is the engine's own */
-  const show = () => deps.board(deps.rewind ? { ...board, steps: board.steps.map((s, i) => ({ ...s, editable: !board.finished && s.status !== 'pending' && !items[i]?.login })) } : board)
+  const show = () => deps.board(deps.rewind ? { ...board, steps: board.steps.map((s, i) => ({ ...s, editable: !board.finished && !!marks[i] && !items[i]?.login })) } : board)
   const move = (stepId: string, partId: string, to: StepStatus, did?: string) => {
     board = moveStep(board, { stepId, partId }, to, did === undefined ? undefined : clean(did))
     show()
@@ -259,7 +265,7 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
   const askEdit = async (): Promise<void> => {
     const stepId = pauser.takeEdit()
     const index = board.steps.findIndex((s) => s.id === stepId)
-    if (!deps.rewind || index < 0 || board.steps[index].status === 'pending' || items[index].login) return
+    if (!deps.rewind || index < 0 || !marks[index] || items[index].login) return
     const id = `pause-${++pauses}`
     const pause: RehearsalPause = { id, kind: 'edit', mode: 'asking', stepId: board.steps[index].id, status: 'running', deadline: 0, text: items[index].said, message: 'Change the words of this step, or point at a different thing. The steps before it are repeated as they worked; this one and the ones after it are done again.' }
     await live.banner('Waiting for your change in VideoGen Studio')
@@ -599,7 +605,7 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
     actions += out.actions
     const made = out.results
     const bad = made.filter((r) => r.status === 'not-done' || r.status === 'partial')
-    const failure = held ? held.why : out.failure ? judge(out, undefined).why : !made.length ? 'nothing was done for it' : (bad.flatMap((r) => r.skipped.map((s) => s.why))[0] ?? (bad.length ? 'only part of it was done' : ''))
+    const failure = held ? held.why : out.failure ? judge(out, undefined).why : !made.length ? (out.skipped[0]?.why ?? 'nothing was done for it') : (bad.flatMap((r) => r.skipped.map((s) => s.why))[0] ?? (bad.length ? 'only part of it was done' : ''))
     // what the planner did, one line each, in place of the single "working it out" part
     const shown: RehearsalPart[] = made
       .filter((r) => r.item.atoms.length)
@@ -619,7 +625,7 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
       fixes.push({ step: numberOf(item), asked: item.said, how: settled.how === 'manual' || settled.how === 'say' ? settled.how : 'point', picks: settled.picks ?? [], steps })
       // the person's fix stands in for what the planner could not do
       for (let k = results.length - 1; k >= 0; k--) if (results[k].status === 'not-done' && numberOf(results[k].item) === numberOf(item)) results.splice(k, 1)
-      results.push({ item: { ...item, goal: undefined }, steps, areaText: '', picks: [], skipped: [], seen: [], parts: [], status: 'done' })
+      results.push({ item: { ...item, goal: undefined, unplaced: undefined }, steps, areaText: '', picks: [], skipped: [], seen: [], parts: [], status: 'done' })
     } else if (!made.length) {
       const skipped = [{ what: `the goal "${(item.goal ?? item.said).slice(0, 90)}"`, why: failure }]
       results.push({ item, steps: [], areaText: '', picks: [], skipped, seen: [], parts: [], status: 'not-done' })
@@ -627,8 +633,6 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
     }
   }
 
-  /** how far everything had got when each step began, so a changed step can be started from again */
-  const marks: Array<{ results: number; skipped: number; fixes: number; report: number; captured: number; last?: string }> = []
   let pointFirst: string | null = null
 
   const doItem = async (i: number): Promise<void> => {

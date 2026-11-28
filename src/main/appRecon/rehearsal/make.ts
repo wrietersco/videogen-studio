@@ -86,7 +86,7 @@ export async function makeVideo(input: RunInput, hooks: RunHooks, o: MakeOptions
     }
     let checked: RunOutput
     try {
-      checked = await o.runner({ ...input, runDir: dir, rehearse, auto: true, reviewFirst: false, media: undefined }, checking)
+      checked = await o.runner({ ...input, runDir: dir, rehearse, auto: true, reviewFirst: false, media: undefined, ...(input.pari ? { pari: { ...input.pari, stepsLater: true } } : {}) }, checking)
     } catch (err) {
       if (err instanceof NothingToRehearse) return await o.runner({ ...input, planned: err.planned }, hooks)
       throw err

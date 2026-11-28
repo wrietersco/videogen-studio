@@ -52,6 +52,10 @@ export interface ScriptItem {
   narration?: boolean
   /** the person asked for the keyboard only: clicks became Tab-until-focused and Enter/Space */
   keyboard?: boolean
+  /** an instruction the brief reader could not place: it is tried on the page during the check, where the person can help */
+  unplaced?: boolean
+  /** what the free narrator says for it, in place of the person's own words */
+  line?: string
 }
 
 export interface StepScript {
@@ -1256,6 +1260,68 @@ function splitChain(sentence: string): string[] {
 
 /** a piece of prose that only says how the film should feel */
 const stepIsTone = (s: string): boolean => /^(?:make|keep|sound|use\s+a|have)\b/i.test(clean(s)) && TONE_WORDS.test(s)
+
+const squash = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+
+/** the sentences of a brief that do something, as steps, in the order written (however few there are); `starts`: each one's first words */
+function sentenceItems(typed: string, starts: Map<ScriptItem, string>): ScriptItem[] {
+  const items: ScriptItem[] = []
+  for (const sentence of typed.replace(/^\s*#+\s.*$/gm, ' ').split(/\n+/).flatMap((p) => p.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+(?=[A-Za-z0-9`"“'‘])/)).map(clean).filter(Boolean)) {
+    const before = items.length
+    for (const piece of splitChain(sentence).flatMap((p) => splitGoalTail(p) ?? [p])) {
+      // "on `https://…` page, click Spin": the address is where to go first, not a part of the page to look in
+      const it = parseLine(items.length + 1, piece.replace(/^(?:on|at|in)\s+(?:the\s+)?[`"“]?(https?:\/\/[^\s`"”]+)[`"”]?(?:\s+page)?\s*,?\s*/i, 'open $1, then '))
+      it.said = piece
+      if ((it.atoms.length > 0 || it.login) && !stepIsTone(piece)) { items.push(it); starts.set(it, piece) }
+      else if (!it.atoms.length && (GOAL_RE.test(piece) || EXAMPLES_RE.test(piece)) && !stepIsTone(piece)) { const g = goalItemOf(items.length + 1, piece); items.push(g); starts.set(g, piece) }
+      else if (items.length > before && EXPLAIN.test(piece)) {
+        // "… and then with voiceover explain how the verses pair": what the step before it is to make clear
+        const last = items[items.length - 1]
+        const what = clean(piece.slice((EXPLAIN.exec(piece)?.index ?? 0)).replace(EXPLAIN, ''))
+        last.explain = [last.explain, what || piece].filter(Boolean).join(' ')
+        last.said = `${last.said}, ${piece}`
+      }
+    }
+  }
+  return items
+}
+
+/**
+ * The steps with the instructions nobody could place put in among them, each where the person wrote it and in the
+ * person's own words. `base`: the steps already read (null: the brief's own sentences are read here). Such a step is
+ * worked out on the real page during the check; it is never dropped.
+ */
+export function withUnplacedSteps(context: string, base: StepScript | null, unplaced: string[]): StepScript | null {
+  if (!unplaced.length) return base
+  const typed = (context.split(/\n\s*Attached notes \(information only\):/)[0] ?? '').replace(/\r/g, '')
+  const whole = squash(typed)
+  const at = (s: string): number => {
+    const i = whole.indexOf(squash(s))
+    return i < 0 ? Number.MAX_SAFE_INTEGER : i
+  }
+  const left = unplaced.map((u) => ({ words: clean(u), key: squash(u) })).filter((u) => u.key)
+  // a sentence read here that is (part of) a left-over instruction is that instruction, not a step of its own
+  const starts = new Map<ScriptItem, string>()
+  const items = (base?.items ?? sentenceItems(typed, starts)).filter((i) => base || i.atoms.length > 0 || i.login || !left.some((u) => u.key.includes(squash(i.said)) || squash(i.said).includes(u.key)))
+  let top = Math.max(0, ...items.map((i) => i.written ?? i.n))
+  const out = [...items]
+  for (const u of left) {
+    const covering = out.find((i) => squash(i.said).includes(u.key))
+    if (covering) {
+      // already a step: it only has to be shown as one to check
+      if (!covering.login) covering.unplaced = true
+      continue
+    }
+    const place = at(u.words)
+    const k = out.findIndex((i) => at(starts.get(i) ?? i.said) > place)
+    const goal = u.words.replace(/^(?:(?:and|then|also|next|finally|now|please)[,\s]+)+/i, '')
+    const item: ScriptItem = { n: 0, said: u.words, login: false, atoms: [], notes: [], unread: [], goal, unplaced: true, line: `${cap(goal.replace(/[.\s]+$/, ''))}.`, ...(base?.source === 'list' ? { written: ++top } : {}) }
+    out.splice(k < 0 ? out.length : k, 0, item)
+  }
+  if (!out.length) return base
+  const numbered = out.map((it, i) => ({ ...it, n: i + 1 }))
+  return base ? { ...base, items: numbered } : { items: numbered, goal: '', source: 'prose', tone: [], whenever: wheneverOf(numbered), ...(audienceOf(typed) ? { audience: audienceOf(typed) } : {}) }
+}
 
 /** a step list made from the actions an AI plan wrote down for a "script" page (each one a line in the person's words) */
 export function scriptFromActions(actions: string[], goal = ''): StepScript | null {

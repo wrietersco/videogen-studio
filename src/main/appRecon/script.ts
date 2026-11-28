@@ -790,7 +790,7 @@ export function scriptPlan(inp: ScriptPlanInput): Plan {
         for (const n of r.item.notes) facts.push(`Also in the step: ${s(n)}`)
         // what is said without any model must not claim what was not done
         const nothingDone = left && r.item.atoms.every((a, i) => a.action === 'open' || a.action === 'select' || !r.parts[i]?.done)
-        const line = nothingDone ? 'This is what the page shows at this point.' : r.unchanged || left ? 'Take a look at what is on screen here.' : plainStep(r.item)
+        const line = nothingDone ? 'This is what the page shows at this point.' : r.unchanged || left ? 'Take a look at what is on screen here.' : (r.item.line ?? plainStep(r.item))
         beats.push({ beat, kind: 'step', chapter: chapterOf(r.item), facts, fallback: r.item.explain ? `${line.replace(/\.$/, '')}. Take a moment to read what this area lists.` : line, launchFallback: line, long: !!r.item.explain })
       }
       beat++

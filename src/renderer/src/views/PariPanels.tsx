@@ -59,6 +59,12 @@ export function PlanPanel({ plan, capabilities, checks }: { plan: FilmPlan; capa
         })}
       </ol>
       <div className="mt-2 text-xs text-ink/65">🎵 Music: {musicLine(plan)}</div>
+      {!!plan.later?.length && (
+        <div className="mt-3 rounded-lg bg-grape-soft px-3 py-2 text-xs">
+          <div className="font-bold">🔎 I will try these on the page while checking your steps:</div>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">{plan.later.map((u, i) => <li key={i}>{u}</li>)}</ul>
+        </div>
+      )}
       {plan.unplaced.length > 0 && (
         <div className="mt-3 rounded-lg bg-sunny-soft px-3 py-2 text-xs">
           <div className="font-bold">⚠️ I could not place these:</div>

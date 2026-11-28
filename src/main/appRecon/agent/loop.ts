@@ -8,7 +8,7 @@ import type { LLMProvider } from '../../providers/types'
 import type { BeatFacts } from '../planner'
 import type { PolicyGate } from '../policy'
 import type { MediaRequest, Placement } from '../aiMedia'
-import { readBrief } from './brief'
+import { readBrief, stepsLeftOver } from './brief'
 import { applyAnswers, autopilotAnswers, decisionsFor } from './decide'
 import { planSegment, scoutSegment, type ActPlan } from './act'
 import { MAX_ATTEMPTS, nextMove, reviewSegment, type Evidence } from './review'
@@ -35,6 +35,8 @@ export interface PariHooks {
   /** shows the requests to the person and waits; null = they stopped the run */
   decide: (requests: DecisionRequest[]) => Promise<DecisionAnswer[] | null>
   emit: Emit
+  /** the steps are checked on the page before filming: what could not be placed is tried there, and nobody is asked now */
+  stepsLater?: boolean
 }
 
 export class PariStopped extends Error {}
@@ -57,11 +59,16 @@ async function settle(requests: DecisionRequest[], hooks: PariHooks): Promise<De
 }
 
 export async function planStage(input: BriefInput, deps: { chat: LLMProvider | null; secrets: string[]; say: (m: string) => void }, hooks: PariHooks): Promise<PlanOutcome> {
-  const plan = await readBrief(input, deps)
+  const read = await readBrief(input, deps)
+  const later = hooks.stepsLater ? stepsLeftOver(input.context, read) : []
+  const plan = later.length ? { ...read, unplaced: read.unplaced.filter((u) => !later.includes(u)), later } : read
+  if (later.length) deps.say(`To be tried on the page while checking your steps: ${later.map((u) => `"${u}"`).join('; ')}`)
   hooks.emit({ kind: 'pari-plan', plan, capabilities: hooks.capabilities })
   deps.say(`Plan (${plan.source === 'ai' ? 'read by the AI writer' : 'read by rules'}): ${plan.segments.map(describe).join(' → ')}`)
   if (plan.unplaced.length) deps.say(`Could not place: ${plan.unplaced.map((u) => `"${u}"`).join('; ')}`)
   const d = decisionsFor(plan, hooks.capabilities)
+  // (with the steps checked on the page there is nothing to ask about what could not be placed; the report lists it)
+  if (hooks.stepsLater) d.requests = d.requests.filter((r) => r.topic !== 'unplaced')
   const answers = await settle(d.requests, hooks)
   const applied = applyAnswers(d.requests, answers, d.assignment)
   for (const n of applied.notes) deps.say(n)

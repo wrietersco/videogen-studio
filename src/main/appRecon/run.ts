@@ -11,6 +11,7 @@ import { attachLocators, captureLocator, type Captured } from './rehearsal/locat
 import { replayControl, withoutSignIn, type ReplayControl } from './rehearsal/replay'
 import { loadSession, loadStartState, restoreSnapshot, saveSession, saveStartState, takeSnapshot, type Snapshot } from './rehearsal/session'
 import { asksToSignIn } from './rehearsal/signin'
+import { isNavTour, navTour } from './rehearsal/navTour'
 import { locateByHint } from './rehearsal/hint'
 import type { RehearsalBoard } from '../../shared/rehearsal'
 import { followPopups } from './popups'
@@ -23,7 +24,7 @@ import { planBeats, type Plan } from './planner'
 import { interpretGuardrails, PolicyGate, type RestrictionChecks } from './policy'
 import { produce, recordingScreen, type CardPlan, type InsertPlan } from './produce'
 import { locateControl, performScript, scriptPlan, type ScriptOutcome, type VisionPick } from './script'
-import { audienceOf, parseProseScript, parseStepScript, scriptFromActions, type StepScript } from './stepScript'
+import { audienceOf, parseProseScript, parseStepScript, scriptFromActions, withUnplacedSteps, type StepScript } from './stepScript'
 import { goalNotes, goalPlanHook, goalSegments, scriptFromPlan } from './goalPlanner'
 import { ambientBrief, chooseMusic, clipSeconds, parseMediaAsk, parseMusicAsk, parseStructure, planMedia, withStyle, withoutProductionSentences, type Placement } from './aiMedia'
 import { musicBrief } from '../audio/cue'
@@ -321,10 +322,13 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
 
   const ctxClean = withoutProductionSentences(inp.context)
   // a numbered list of steps is a script: it is performed exactly, and nothing else is opened
-  const agentPages = !!fp && !inp.reuse && !inp.resume && agentFilmsPages(fp)
+  // instructions the brief reader could not place are steps of the check (only a check is told of them)
+  const later = inp.rehearse && !inp.reuse && !inp.resume ? (fp?.later ?? []) : []
+  const agentPages = !!fp && !inp.reuse && !inp.resume && !later.length && agentFilmsPages(fp)
   // no numbered list: the sentences of a prose brief, or the actions the AI plan wrote for its "script" page, are the steps
   // (whichever reads more clicks); a brief that names no steps at all is still explored as before
-  const script: StepScript | null = inp.reuse || agentPages ? null : (inp.resume?.script ?? parseStepScript(ctxClean) ?? stepsFromProse(ctxClean, fp))
+  const readScript: StepScript | null = inp.reuse || agentPages ? null : (inp.resume?.script ?? parseStepScript(ctxClean) ?? stepsFromProse(ctxClean, fp))
+  const script: StepScript | null = later.length ? withUnplacedSteps(ctxClean, readScript, later) : readScript
   if (inp.rehearse) {
     // pages named with nothing to do on them have nothing to try out: the video is made directly
     if (inp.auto && (agentPages || (!script && !(fp && goalSegments(fp).length)))) throw new NothingToRehearse(pari)
@@ -558,7 +562,14 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       doneScript = s
       // what a changed step goes back to
       if (inp.rehearse) startAs = await takeSnapshot(page).catch(() => null)
-      const how = { page, gate, script: s, log: say, signal: inp.signal, vision: visionPicker(inp.chat), planGoal: goals.plan }
+      // a menu to be shown round is gone through as the page has it; what could not be placed is only worked out by a model,
+      // and without one the person is asked (never guessed at, never dropped)
+      const planGoal: typeof goals.plan = async (req) => {
+        if (isNavTour(req.item.goal ?? '') && (req.item.unplaced || !inp.chat)) return navTour(req, gate)
+        if (req.item.unplaced && !inp.chat) return { performed: [], actions: 0, skipped: [{ what: `"${req.item.said.slice(0, 90)}"`, why: 'I could not work out what to do for this on my own', n: req.item.written ?? req.item.n, said: req.item.said }] }
+        return goals.plan(req)
+      }
+      const how = { page, gate, script: s, log: say, signal: inp.signal, vision: visionPicker(inp.chat), planGoal }
       if (rehearsal) {
         const done = await rehearseScript(how, {
           ...rehearsal, live: livePage(page), secrets,

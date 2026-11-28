@@ -210,6 +210,19 @@ export function accountFor(typed: string, plan: FilmPlan): FilmPlan {
   return { ...plan, unplaced }
 }
 
+/** a left-over that asks for something to be done or shown (not how the film should sound, and not an answer under a heading) */
+const ASKS = /\b(?:click|press|tap|open|go|visit|scroll|hover|select|choose|pick|type|enter|search|drag|tell|explain|describe|show|walk|mention|list|compare|explore|introduce|summari[sz]e|highlight|point|read|play|spin|rotate|zoom|switch|toggle|expand|navigate|present|demonstrate|cover|log|sign|tick|check|add|remove|use)\b/i
+
+/** the left-over instructions a check of the steps can try on the page (the rest stays listed as not understood) */
+export function stepsLeftOver(typed: string, plan: FilmPlan): string[] {
+  const under = headingsOf(typed)
+  return plan.unplaced.filter((u) => {
+    const heading = under.get(normText(u))
+    if (heading && (VOICE_WORD.test(heading) || MUSIC_WORD.test(heading))) return false
+    return ASKS.test(u) && !isToneSentence(u)
+  })
+}
+
 // ------------------------------------------------------------------ rules reading
 
 const LEAD = String.raw`(?:(?:and|then|also|next|finally|lastly|plus|now|first|firstly|after\s+that|please)[,\s]+)*`

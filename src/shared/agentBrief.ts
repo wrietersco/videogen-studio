@@ -135,6 +135,8 @@ export interface FilmPlan {
    * Never silently dropped: these go into the approval request and the final report.
    */
   unplaced: string[]
+  /** instructions that could not be placed yet: they are tried on the page while the steps are checked */
+  later?: string[]
   /** who wrote this plan */
   source: 'ai' | 'rules'
 }
