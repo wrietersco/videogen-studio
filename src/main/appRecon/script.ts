@@ -190,7 +190,7 @@ export interface Located {
 }
 
 /** a model looks at the screen for the control the step means */
-async function visionFind(page: Page, find: FindSpec, said: string, vision: VisionPick): Promise<Found | null> {
+export async function visionFind(page: Page, find: FindSpec, said: string, vision: VisionPick): Promise<Found | null> {
   const cands = await page
     .evaluate(() => {
       const out: Array<{ i: number; text: string; kind: string; rect: { x: number; y: number; w: number; h: number }; path: string }> = []

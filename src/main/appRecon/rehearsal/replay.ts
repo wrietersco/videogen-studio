@@ -76,6 +76,8 @@ export interface ReplayDeps extends RehearsalHooks {
   resume: () => void
   /** the step decided again by its words (the step engine, with a model looking at the screen when there is one) */
   redecide: (page: Page, step: Step) => Promise<string | null>
+  /** "Say": the control the person's hint means, for this step: an address, or null */
+  hint?: (page: Page, step: Step, text: string) => Promise<string | null>
   /** opens a window for "I'll do it" (null: none could be opened) */
   takeOver: () => Promise<TakeOver | null>
   playbook: Playbook
@@ -145,7 +147,7 @@ export function replayControl(deps: ReplayDeps): ReplayControl {
   const wordsOf = (step: Step) => stepWords(step)
 
   /** one question to the person, with the film on hold; resolves with how it was settled */
-  const ask = async (step: Step, first: PauseMode, why: string): Promise<{ selector: string } | 'done' | 'skip'> => {
+  const ask = async (step: Step, first: PauseMode, why: string): Promise<{ selector: string; said?: boolean } | 'done' | 'skip'> => {
     const at = made.where.get(step.id) ?? { stepId: board.steps[0]?.id ?? '', partId: undefined }
     deps.hold()
     let mode: PauseMode = first
@@ -183,6 +185,7 @@ export function replayControl(deps: ReplayDeps): ReplayControl {
           id,
           accept,
           places: mode === 'pointing',
+          says: mode === 'asking' && !!deps.hint,
           onDeadline: (deadline) => deps.pause({ ...pause, deadline }),
           // while the person works in their window, the time starts again whenever they do something
           poll: watch && mode === 'doing' ? async () => ({ active: (await watch.watch(false)).active }) : undefined
@@ -191,6 +194,14 @@ export function replayControl(deps: ReplayDeps): ReplayControl {
           if (got.type === 'timeout') report.push(`"${wordsOf(step)}" was skipped while filming: ${why}, and nobody answered within ${Math.round(deps.pauser.timeoutMs / 1000)} seconds.`)
           return 'skip'
         }
+        if (got.type === 'said') {
+          const selector = await deps.hint!(deps.page, step, got.text).catch(() => null)
+          if (selector) return { selector, said: true }
+          note = 'I could not find it from your hint either. '
+          continue
+        }
+        // (a step cannot be changed while filming)
+        if (got.type === 'edit') continue
         if (got.type === 'event') {
           const selector = await controlAt(deps.page, got.value)
           if (selector) return { selector }
@@ -219,8 +230,8 @@ export function replayControl(deps: ReplayDeps): ReplayControl {
       set(step, 'failed', `Not found as it was before: ${why}`)
       const a = await ask(step, 'asking', why)
       if (typeof a === 'object') {
-        set(step, 'running', 'Doing it on what you pointed at')
-        report.push(`"${wordsOf(step)}": the saved control was not there, so you pointed at it.`)
+        set(step, 'running', a.said ? 'Doing it on what your hint described' : 'Doing it on what you pointed at')
+        report.push(`"${wordsOf(step)}": the saved control was not there, so ${a.said ? 'it was found from your hint' : 'you pointed at it'}.`)
       } else if (a === 'done') {
         set(step, 'done', 'You did this yourself (not filmed)')
         report.push(`"${wordsOf(step)}": the saved control was not there, so you did it yourself; that part is not in the film.`)

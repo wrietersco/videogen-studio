@@ -135,19 +135,27 @@ export async function launch(opts: LaunchOptions): Promise<Browser> {
       area = { x: Math.round(area.x / k), y: Math.round(area.y / k), width: Math.floor(area.width / k), height: Math.floor(area.height / k) }
     }
   }
-  if (wantsWindow) args.push(...(hidden ? offScreenArgs(width, height, area) : windowArgs(width, height, area)))
+  // a hidden window is opened afterwards, without being made the active one (see openOffScreen)
+  if (hidden) args.push('--no-startup-window')
+  else if (wantsWindow) args.push(...windowArgs(width, height, area))
   if (opts.extraArgs?.length) args.push(...opts.extraArgs)
   const browser = await puppeteer.launch({
     executablePath,
     // the downloaded headless-only browser uses the classic headless mode
     headless: wantsWindow ? false : /headless-shell/i.test(executablePath) ? 'shell' : true,
     userDataDir: opts.userDataDir,
+    ...(hidden ? { waitForInitialPage: false } : {}),
     defaultViewport: { width, height, deviceScaleFactor: opts.scale ?? REC_SCALE, ...(opts.mobile ? { isMobile: true, hasTouch: true } : {}) },
     args
   })
   if (opts.mobile) phoneAgents.set(browser, phoneAgent(await browser.userAgent()))
-  if (hidden) waiting.set(browser, { width, height, area })
-  else if (wantsWindow) await fitWindow(browser, width, height, area)
+  if (hidden) {
+    waiting.set(browser, { width, height, area })
+    await openOffScreen(browser, width, height, area).catch(async (err) => {
+      await browser.close().catch(() => undefined)
+      throw err
+    })
+  } else if (wantsWindow) await fitWindow(browser, width, height, area)
   return browser
 }
 
@@ -156,9 +164,16 @@ export const OFF_SCREEN = -32000
 /** the hidden windows, and how to fit each one on the screen when it is shown */
 const waiting = new WeakMap<Browser, { width: number; height: number; area?: { x: number; y: number; width: number; height: number } }>()
 
-function offScreenArgs(width: number, height: number, area = workArea()): string[] {
+/**
+ * The window, off the screen and in the background: what the person is typing elsewhere goes on going there. (Windows still
+ * lists it in the taskbar: the browser offers no way to leave it out.)
+ */
+async function openOffScreen(browser: Browser, width: number, height: number, area = workArea()): Promise<void> {
   const b = windowBounds(width, height, CHROME_GUESS, area)
-  return [`--window-position=${OFF_SCREEN},${OFF_SCREEN}`, `--window-size=${b.width},${b.height}`]
+  const client = await browser.target().createCDPSession()
+  await client.send('Target.createTarget', { url: 'about:blank', newWindow: true, background: true, left: OFF_SCREEN, top: OFF_SCREEN, width: b.width, height: b.height })
+  await client.detach()
+  await browser.waitForTarget((t) => t.type() === 'page', { timeout: 15000 })
 }
 
 /** brings a hidden window onto the screen, in front (nothing to do for a window that is shown already) */

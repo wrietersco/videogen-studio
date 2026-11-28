@@ -5,7 +5,15 @@ import { REHEARSAL_TIMEOUT_MS, type RehearsalAnswer } from '../../../shared/rehe
  * It never throws on a timeout: the caller skips the step and carries on.
  */
 
-export type Waited<E> = { type: 'answer'; answer: RehearsalAnswer } | { type: 'event'; value: E } | { type: 'timeout' } | { type: 'cancelled' }
+export type Waited<E> =
+  | { type: 'answer'; answer: RehearsalAnswer }
+  | { type: 'event'; value: E }
+  /** the person typed something: a hint about the step, or its new words */
+  | { type: 'said'; text: string }
+  /** the person asked to change a step (takeEdit() says which) */
+  | { type: 'edit' }
+  | { type: 'timeout' }
+  | { type: 'cancelled' }
 
 export interface WaitOptions<E> {
   /** the pause this wait belongs to: answers meant for an earlier pause are ignored */
@@ -18,10 +26,24 @@ export interface WaitOptions<E> {
   onDeadline?: (deadline: number) => void
   /** the pause takes a click on a picture of the page (place()), as its event */
   places?: boolean
+  /** the pause takes typed words (say()) */
+  says?: boolean
+  /** asking to change a step ends this pause (requestEdit()) */
+  editable?: boolean
 }
 
 export class Pauser {
-  private current: { id: string; accept: readonly RehearsalAnswer[]; resolve: (a: RehearsalAnswer) => void; place?: (at: { fx: number; fy: number }) => void } | null = null
+  private current: {
+    id: string
+    accept: readonly RehearsalAnswer[]
+    resolve: (a: RehearsalAnswer) => void
+    place?: (at: { fx: number; fy: number }) => void
+    say?: (text: string) => void
+    edit?: () => void
+    touch: () => void
+  } | null = null
+  /** the step the person asked to change, until it is taken */
+  private wanted: string | null = null
 
   constructor(
     private readonly o: { timeoutMs?: number; pollMs?: number; signal?: AbortSignal } = {}
@@ -47,6 +69,40 @@ export class Pauser {
     this.current = null
     c.place(at)
     return true
+  }
+
+  /** the person's typed words; false = no pause takes them now */
+  say(id: string, text: string): boolean {
+    const c = this.current
+    if (!c || c.id !== id || !c.say || !text.trim()) return false
+    this.current = null
+    c.say(text.trim())
+    return true
+  }
+
+  /** the person is busy typing: the time starts again */
+  touch(id: string): boolean {
+    const c = this.current
+    if (!c || c.id !== id) return false
+    c.touch()
+    return true
+  }
+
+  /** the person wants to change a step: noted until the run reaches a safe spot (at once, when it is paused) */
+  requestEdit(stepId: string): void {
+    this.wanted = stepId
+    const c = this.current
+    if (c?.edit) {
+      this.current = null
+      c.edit()
+    }
+  }
+
+  /** the step asked about, once */
+  takeEdit(): string | null {
+    const w = this.wanted
+    this.wanted = null
+    return w
   }
 
   wait<E = never>(w: WaitOptions<E>): Promise<Waited<E>> {
@@ -82,8 +138,20 @@ export class Pauser {
         poller = setTimeout(() => void look(), this.o.pollMs ?? 250)
       }
       signal?.addEventListener('abort', onAbort)
-      this.current = { id: w.id, accept: w.accept, resolve: (answer) => finish({ type: 'answer', answer }), ...(w.places ? { place: (at: { fx: number; fy: number }) => finish({ type: 'event', value: at as E }) } : {}) }
+      this.current = {
+        id: w.id,
+        accept: w.accept,
+        resolve: (answer) => finish({ type: 'answer', answer }),
+        touch: () => {
+          if (deadline - Date.now() < this.timeoutMs - 1000) arm()
+        },
+        ...(w.places ? { place: (at: { fx: number; fy: number }) => finish({ type: 'event', value: at as E }) } : {}),
+        ...(w.says ? { say: (text: string) => finish({ type: 'said', text }) } : {}),
+        ...(w.editable ? { edit: () => finish({ type: 'edit' }) } : {})
+      }
       arm()
+      // asked for just before this pause began
+      if (w.editable && this.wanted !== null) return finish({ type: 'edit' })
       if (w.poll) poller = setTimeout(() => void look(), this.o.pollMs ?? 250)
     })
   }

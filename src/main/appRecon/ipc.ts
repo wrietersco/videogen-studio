@@ -13,7 +13,7 @@ import { readPreviousRecording, readRecordingRecord } from './recordingRecord'
 import { describeVideo, platformOf } from './description'
 import { ReviseCancelled, editIsEmpty, interpretRevision, needsRerecord, reviseRecording, revisionOf } from './revise'
 import { readStyle, youtubeReadiness } from './style'
-import { REHEARSAL_ANSWERS, type RehearsalAnswer, type RehearsalBoard, type RehearsalPause } from '../../shared/rehearsal'
+import { MAX_SAID, REHEARSAL_ANSWERS, type RehearsalAnswer, type RehearsalBoard, type RehearsalPause } from '../../shared/rehearsal'
 import { Pauser } from './rehearsal/pauser'
 import { makeVideo } from './rehearsal/make'
 import { RunCancelled, runAppRecording, type MediaTools, type RunHooks, type RunInput, type RunOutput } from './run'
@@ -183,6 +183,22 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
     return current?.rehearsal?.pauser.answer(pauseId, answer as RehearsalAnswer) ?? false
   })
 
+  /** "Say" on a paused step (a hint), or the new words of a step being changed */
+  ipcMain.handle('apprec:rehearsalSay', (_e, pauseId: unknown, text: unknown) => {
+    if (typeof pauseId !== 'string' || typeof text !== 'string') return false
+    return current?.rehearsal?.pauser.say(pauseId, text.slice(0, MAX_SAID)) ?? false
+  })
+
+  /** the person is typing: the pause's time starts again */
+  ipcMain.handle('apprec:rehearsalTouch', (_e, pauseId: unknown) => (typeof pauseId === 'string' ? (current?.rehearsal?.pauser.touch(pauseId) ?? false) : false))
+
+  /** "Edit" on a step that has run (only while the steps are being checked) */
+  ipcMain.handle('apprec:rehearsalEdit', (_e, stepId: unknown) => {
+    if (typeof stepId !== 'string' || !/^s\d{1,3}$/.test(stepId) || current?.rehearsal?.phase !== 'check') return false
+    current.rehearsal.pauser.requestEdit(stepId)
+    return true
+  })
+
   /** one full run: check the steps, record, produce. Also how a typed change that alters what is filmed is made (the change is added to the brief). */
   async function startRun(id: unknown, o: StartOptions) {
     if (!isAppId(id)) return fail('Invalid app')
@@ -250,7 +266,8 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
         if (current?.rehearsal) current.rehearsal.pause = pause
         send({ kind: 'rehearsal-pause', runId: rec.id, pause })
         // told once per question, not each time its countdown starts again
-        if (pause && pause.id !== before && pause.mode !== 'pointing') notify('Your video needs you', pause.message)
+        // (a change the person asked for themselves needs no telling)
+        if (pause && pause.id !== before && pause.mode !== 'pointing' && pause.kind !== 'edit') notify('Your video needs you', pause.message)
       }
     }
 

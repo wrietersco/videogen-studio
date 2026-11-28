@@ -285,6 +285,12 @@ declare global {
         rehearsalAnswer: (pauseId: string, answer: RehearsalAnswer) => Promise<boolean>
         /** Point on the picture of a paused recording (0..1 across and down) */
         rehearsalPoint: (pauseId: string, fx: number, fy: number) => Promise<boolean>
+        /** a hint about the paused step, or the new words of a step being changed */
+        rehearsalSay: (pauseId: string, text: string) => Promise<boolean>
+        /** the person is typing: the pause waits on */
+        rehearsalTouch: (pauseId: string) => Promise<boolean>
+        /** change a step that has run, while the steps are being checked */
+        rehearsalEdit: (stepId: string) => Promise<boolean>
         attach: () => Promise<{ ok: true; document: { name: string; text: string } } | { ok: false; error: string; cancelled?: boolean }>
         start: (id: string, opts?: { reuse?: boolean; watch?: boolean }) => Promise<{ ok: true; runId: string } | { ok: false; error: string }>
         pickStyle: (kind: 'images' | 'video') => Promise<{ ok: true; paths: string[] } | { ok: false; cancelled: true }>

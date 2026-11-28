@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { STATUS_MARK, STATUS_WORDS, type RehearsalAnswer, type RehearsalBoard, type RehearsalPause, type RehearsalStep, type StepStatus } from '@shared/rehearsal'
+import { MAX_SAID, STATUS_MARK, STATUS_WORDS, type RehearsalAnswer, type RehearsalBoard, type RehearsalPause, type RehearsalStep, type StepStatus } from '@shared/rehearsal'
 import { api } from '../api'
 
 /**
@@ -46,22 +46,28 @@ export function RehearsalPanel({ rehearsal }: { rehearsal: RehearsalView }) {
       <div className="mt-1 text-xs text-ink/55">
         {recording
           ? 'The steps that worked are being filmed. If one is not where it was, filming pauses and asks you here.'
-          : 'Your steps are tried out in a browser window before anything is filmed. A pink ring shows what is about to be used.'}
+          : 'Your steps are tried out in a browser window before anything is filmed. A pink ring shows what is about to be used. To change a step that has already run, press Edit.'}
       </div>
 
-      {pause && <PauseBox key={pause.id} recording={recording} pause={pause} step={board?.steps.find((s) => s.id === pause.stepId)} />}
+      {pause?.kind === 'edit' && <EditBox key={pause.id} pause={pause} step={board?.steps.find((s) => s.id === pause.stepId)} />}
+      {pause && pause.kind !== 'edit' && <PauseBox key={pause.id} recording={recording} pause={pause} step={board?.steps.find((s) => s.id === pause.stepId)} />}
 
       {!board && <div className="mt-3 text-sm text-ink/55">{recording ? 'Getting ready to film…' : 'Opening your app…'}</div>}
       {board && (
         <ol className="mt-3 space-y-1.5" aria-label="Steps">
-          {board.steps.map((s) => <StepRow key={s.id} step={s} active={pause?.stepId === s.id} />)}
+          {board.steps.map((s) => <StepRow key={s.id} step={s} active={pause?.stepId === s.id} canEdit={!recording && !!s.editable} editing={pause?.kind === 'edit'} />)}
         </ol>
       )}
     </section>
   )
 }
 
-function StepRow({ step, active }: { step: RehearsalStep; active: boolean }) {
+function StepRow({ step, active, canEdit, editing }: { step: RehearsalStep; active: boolean; canEdit: boolean; editing: boolean }) {
+  // Edit was pressed: the run stops at its next safe spot, then asks for the new words
+  const [asked, setAsked] = useState(false)
+  useEffect(() => {
+    if (editing) setAsked(false)
+  }, [editing])
   const many = step.parts.length > 1
   // the sub-steps stay folded until the person opens them, or one of them is waiting
   const [open, setOpen] = useState(false)
@@ -92,6 +98,17 @@ function StepRow({ step, active }: { step: RehearsalStep; active: boolean }) {
             </ol>
           )}
         </div>
+        {canEdit && !editing && (
+          <button
+            disabled={asked}
+            onClick={() => { setAsked(true); void api.appRec.rehearsalEdit(step.id) }}
+            title="Change this step: the steps before it are repeated, then this one and the ones after it are done again"
+            aria-label={`Edit step ${step.n}`}
+            className="btn-ghost shrink-0 !px-2 !py-0.5 !text-xs"
+          >
+            {asked ? 'Stopping to edit…' : '✏️ Edit'}
+          </button>
+        )}
       </div>
     </li>
   )
@@ -107,11 +124,55 @@ function useSecondsLeft(deadline: number): number {
   return Math.max(0, Math.ceil((deadline - now) / 1000))
 }
 
+/** while the person types, the pause waits for them (told to the app at most every two seconds) */
+function useTyping(pauseId: string): () => void {
+  const last = useRef(0)
+  return () => {
+    if (Date.now() - last.current < 2000) return
+    last.current = Date.now()
+    void api.appRec.rehearsalTouch(pauseId)
+  }
+}
+
+/** changing a step that has run: new words, or pointing at a different thing */
+function EditBox({ pause, step }: { pause: RehearsalPause; step?: RehearsalStep }) {
+  const left = useSecondsLeft(pause.deadline)
+  const typing = useTyping(pause.id)
+  const [text, setText] = useState(pause.text ?? '')
+  const run = () => void (text.trim() && api.appRec.rehearsalSay(pause.id, text))
+  return (
+    <div className="mt-4 rounded-xl border-2 border-grape bg-grape-soft/40 px-4 py-3" role="dialog" aria-label="Change a step">
+      <div className="text-sm font-black">✏️ Change step {step?.n}</div>
+      <div className="mt-1 text-sm">{pause.message}</div>
+      <textarea
+        autoFocus
+        aria-label="The step"
+        value={text}
+        onChange={(e) => { setText(e.target.value); typing() }}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); run() } }}
+        rows={2}
+        maxLength={MAX_SAID}
+        className="field mt-2 w-full px-3 py-2 text-sm"
+      />
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button onClick={run} disabled={!text.trim()} className="btn-primary !px-5 !py-2 !text-sm">▶ Run again from this step</button>
+        <button onClick={() => void api.appRec.rehearsalAnswer(pause.id, 'point')} title="Repeat the steps before, then click the right thing in the browser window" className="btn-ghost !py-2 !text-sm">👉 Point at a different thing</button>
+        <button onClick={() => void api.appRec.rehearsalAnswer(pause.id, 'skip')} className="btn-ghost !py-2 !text-sm">Cancel</button>
+      </div>
+      <div className="mt-2 text-[11px] text-ink/55" aria-live="off">If nothing is typed, the step stays as it is in {left} s and your video carries on.</div>
+    </div>
+  )
+}
+
 function PauseBox({ pause, step, recording }: { pause: RehearsalPause; step?: RehearsalStep; recording: boolean }) {
   const left = useSecondsLeft(pause.deadline)
   const part = step?.parts.find((p) => p.id === pause.partId)
   const answer = (a: RehearsalAnswer) => void api.appRec.rehearsalAnswer(pause.id, a)
   const confirm = pause.kind === 'confirm'
+  const typing = useTyping(pause.id)
+  /** "Say": the hint being typed (null: the box is not open) */
+  const [hint, setHint] = useState<string | null>(null)
+  const say = () => void (hint?.trim() && api.appRec.rehearsalSay(pause.id, hint))
   return (
     <div className="mt-4 rounded-xl border-2 border-coral bg-sunny-soft px-4 py-3" role="alertdialog" aria-label={confirm ? 'Confirm an action' : 'A step needs you'}>
       <div className="text-sm font-black">
@@ -143,11 +204,27 @@ function PauseBox({ pause, step, recording }: { pause: RehearsalPause; step?: Re
           <>
             {pause.mode === 'doing' && <button onClick={() => answer('continue')} className="btn-primary !px-5 !py-2 !text-sm">▶ Continue</button>}
             {pause.mode !== 'pointing' && (pause.mode !== 'doing' || !recording) && <button onClick={() => answer('point')} title={recording ? 'Click the right thing on the picture of the page; the app then does the step on it' : 'Click the right thing in the browser window; the app then does the step on it'} className={pause.mode === 'asking' ? 'btn-primary !px-5 !py-2 !text-sm' : 'btn-ghost !py-2 !text-sm'}>{recording ? '👉 Point on the picture' : '👉 Point'}</button>}
+            {pause.mode === 'asking' && <button onClick={() => { setHint(hint ?? ''); typing() }} title="Describe the thing this step means; the app tries again with your words" className="btn-ghost !py-2 !text-sm">💬 Say</button>}
             {pause.mode !== 'doing' && <button onClick={() => answer('doit')} title="Do the step yourself in the browser window, then press Continue" className="btn-ghost !py-2 !text-sm">✋ I’ll do it</button>}
             <button onClick={() => answer('skip')} className="btn-ghost !py-2 !text-sm">{pause.status === 'unsure' ? 'Looks fine, carry on' : '⏭ Skip'}</button>
           </>
         )}
       </div>
+      {hint !== null && pause.mode === 'asking' && (
+        <div className="mt-2 flex gap-2">
+          <input
+            autoFocus
+            aria-label="Your hint"
+            value={hint}
+            onChange={(e) => { setHint(e.target.value); typing() }}
+            onKeyDown={(e) => e.key === 'Enter' && say()}
+            maxLength={MAX_SAID}
+            placeholder="e.g. it’s the blue button at the bottom"
+            className="field min-w-0 flex-1 px-3 py-2 text-sm"
+          />
+          <button onClick={say} disabled={!hint.trim()} className="btn-primary !px-4 !py-2 !text-sm">Try again</button>
+        </div>
+      )}
       <div className="mt-2 text-[11px] text-ink/55" aria-live="off">
         {pause.status === 'unsure' ? `If nobody answers, it carries on in ${left} s.` : `If nobody answers, this step is skipped in ${left} s and your video carries on.`}
       </div>

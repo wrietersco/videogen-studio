@@ -79,7 +79,8 @@ export async function makeVideo(input: RunInput, hooks: RunHooks, o: MakeOptions
       pause: (p) => {
         o.view.pause(p)
         const n = p ? board?.steps.find((s) => s.id === p.stepId)?.n : undefined
-        if (p) say(n ? `Step ${n} needs you (see below)` : 'A step needs you (see below)')
+        if (p?.kind === 'edit') say(`Waiting for your change to step ${n ?? ''}`.trim())
+        else if (p) say(n ? `Step ${n} needs you (see below)` : 'A step needs you (see below)')
         else if (board) say(checkingWords(board))
       }
     }

@@ -85,6 +85,51 @@ export async function loadStartState(page: Page, dir: string, box: Locked | null
   return done
 }
 
+/** the browser as it was at one moment: its cookies and what the page kept (held in memory only, never written down) */
+export interface Snapshot {
+  url: string
+  cookies: unknown[]
+  items: Record<string, string>
+}
+
+export async function takeSnapshot(page: Page): Promise<Snapshot> {
+  const client = await page.createCDPSession()
+  try {
+    const { cookies } = (await client.send('Network.getAllCookies')) as { cookies: unknown[] }
+    const items = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage))).catch(() => ({}))
+    return { url: page.url(), cookies, items }
+  } finally {
+    await client.detach().catch(() => undefined)
+  }
+}
+
+/** opens the app again as it was then: those cookies and saved data, on that page. false: the page would not open */
+export async function restoreSnapshot(page: Page, snap: Snapshot): Promise<boolean> {
+  const open = () => page.goto(snap.url, { waitUntil: 'load', timeout: 30000 }).then(() => true, () => false)
+  const client = await page.createCDPSession()
+  try {
+    await client.send('Network.clearBrowserCookies')
+    if (snap.cookies.length) await client.send('Network.setCookies', { cookies: snap.cookies as never })
+  } finally {
+    await client.detach().catch(() => undefined)
+  }
+  // (a blank page first: an address that differs only after the # would otherwise not load the page afresh)
+  await page.goto('about:blank').catch(() => undefined)
+  if (!(await open())) return false
+  const same = await page
+    .evaluate((s: { origin: string; items: Record<string, string> }) => {
+      if (location.origin !== s.origin) return false
+      localStorage.clear()
+      sessionStorage.clear()
+      for (const [k, v] of Object.entries(s.items)) localStorage.setItem(k, v)
+      return true
+    }, { origin: new URL(snap.url).origin, items: snap.items })
+    .catch(() => false)
+  if (!same) return true
+  await page.goto('about:blank').catch(() => undefined)
+  return open()
+}
+
 /** puts the kept cookies back into the browser the recording uses; answers how many */
 export async function loadSession(page: Page, profileDir: string, box: Locked | null = lockbox()): Promise<number> {
   const file = join(profileDir, FILE)

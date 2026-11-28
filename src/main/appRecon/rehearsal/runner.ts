@@ -1,11 +1,13 @@
-import type { Atom } from '@shared/appRecon'
+import type { Atom, Step } from '@shared/appRecon'
 import { moveStep, rollUp, type PauseMode, type RehearsalAnswer, type RehearsalBoard, type RehearsalPart, type RehearsalPause, type RehearsalStep, type StepStatus } from '../../../shared/rehearsal'
 import { scrubText } from '../detect'
 import { performScript, scriptStats, type Aim, type ItemResult, type ScriptInput, type ScriptOutcome } from '../script'
-import type { ScriptItem } from '../stepScript'
+import { scriptFromActions, type ScriptItem } from '../stepScript'
 import { realWorldEffect } from './effects'
 import { performPointed, picksNeeded, type Fixed } from './fix'
 import type { LivePage, ManualAct, Picked } from './live'
+import { hintAtoms, isPointable } from './hint'
+import { attachLocators, type Captured } from './locator'
 import { byHand, manualSteps } from './manual'
 import type { Pauser, Waited } from './pauser'
 import { carriesValue, namedValue } from './value'
@@ -29,7 +31,7 @@ export interface RehearsalHooks {
 export interface RehearsalFix {
   step: number
   asked: string
-  how: 'point' | 'manual'
+  how: 'point' | 'manual' | 'say'
   picks: Picked[]
   steps: ItemResult['steps']
 }
@@ -42,6 +44,21 @@ export interface RehearsalDeps extends RehearsalHooks {
   secrets?: string[]
   /** told about each control just before it is used, so the saved path can name it exactly (locator.ts) */
   remember?: (selector: string) => Promise<void>
+  /** "Say": the control the person's hint means, for this action (null: none was found) */
+  locate?: (atom: Atom | undefined, hint: string, asked: string) => Promise<Picked | null>
+  /** changing a step that already ran (absent: steps cannot be changed) */
+  rewind?: Rewind
+}
+
+/** what is needed to go back to an earlier step without deciding anything again */
+export interface Rewind {
+  /** the app as it was before the first step */
+  restart(): Promise<boolean>
+  /** one saved action done again, from what was written down (no model is asked); false: it does not fit any more */
+  replay(step: Step): Promise<boolean>
+  /** the controls written down so far, to attach to the saved actions, and to forget the ones of steps done again */
+  captured(): Captured[]
+  forget(keep: number): void
 }
 
 export type RehearseInput = Pick<ScriptInput, 'page' | 'gate' | 'script' | 'log' | 'signal' | 'vision' | 'planGoal'>
@@ -112,12 +129,34 @@ export function boardFor(items: ScriptItem[]): RehearsalBoard {
 
 class Cancelled extends Error {}
 
+/** the person changed step `index`: go back to it */
+class GoBack extends Error {
+  constructor(
+    readonly index: number,
+    readonly item: ScriptItem,
+    /** do it on what the person points at, not what the engine would choose */
+    readonly point: boolean
+  ) {
+    super('go back')
+  }
+}
+
+/** the step the person's new words say, keeping its number (words nothing is understood in pause like any other step) */
+export function editedItem(old: ScriptItem, text: string): ScriptItem {
+  const said = text.replace(/\s+/g, ' ').trim()
+  const made = scriptFromActions([said])?.items[0]
+  const item: ScriptItem = made ? { ...made, said } : { n: old.n, said, login: false, atoms: [], notes: [], unread: [said] }
+  return { ...item, n: old.n, ...(old.written !== undefined ? { written: old.written } : { written: undefined }) }
+}
+
 export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): Promise<RehearsalResult> {
   const perform = deps.perform ?? performScript
   const fixer = deps.fix ?? performPointed
   const { live, pauser } = deps
   const clean = (t: string) => scrubText(t.replace(/\s+/g, ' ').trim(), { values: deps.secrets ?? [] }).slice(0, 260)
-  let board = boardFor(inp.script.items)
+  // (a copy: a step the person changes replaces the one in the script too, once they have)
+  const items = inp.script.items
+  let board = boardFor(items)
   const results: ItemResult[] = []
   const skippedAll: ScriptOutcome['skipped'] = []
   const fixes: RehearsalFix[] = []
@@ -127,7 +166,8 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
   /** the part being worked on, and what the person answered about its effect */
   let here: { stepId: string; partId: string; goal?: boolean; approved: Set<string>; declined: string | null } = { stepId: '', partId: '', approved: new Set(), declined: null }
 
-  const show = () => deps.board(board)
+  /** a step that has run (or is running) can be changed; signing in is the engine's own */
+  const show = () => deps.board(deps.rewind ? { ...board, steps: board.steps.map((s, i) => ({ ...s, editable: !board.finished && s.status !== 'pending' && !items[i]?.login })) } : board)
   const move = (stepId: string, partId: string, to: StepStatus, did?: string) => {
     board = moveStep(board, { stepId, partId }, to, did === undefined ? undefined : clean(did))
     show()
@@ -198,8 +238,28 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
   /** the engine's own words for what it just did */
   const didWords = (): string => logged.filter((l) => !/^(?:after "|step \d|SKIPPED|part of the step|nothing changed|still nothing)/i.test(l)).slice(-2).join('; ')
 
+  /**
+   * The person asked to change a step: asks for the new words. Throws GoBack when they give them (or want to point at the
+   * thing instead); returns when they leave it as it was, or nobody answers.
+   */
+  const askEdit = async (): Promise<void> => {
+    const stepId = pauser.takeEdit()
+    const index = board.steps.findIndex((s) => s.id === stepId)
+    if (!deps.rewind || index < 0 || board.steps[index].status === 'pending' || items[index].login) return
+    const id = `pause-${++pauses}`
+    const pause: RehearsalPause = { id, kind: 'edit', mode: 'asking', stepId: board.steps[index].id, status: 'running', deadline: 0, text: items[index].said, message: 'Change the words of this step, or point at a different thing. The steps before it are repeated as they worked; this one and the ones after it are done again.' }
+    await live.banner('Waiting for your change in VideoGen Studio')
+    await live.front()
+    const got = await pauser.wait({ id, accept: ['point', 'skip'], says: true, onDeadline: (deadline) => deps.pause({ ...pause, deadline }) })
+    deps.pause(null)
+    await live.banner(null)
+    if (got.type === 'cancelled') throw new Cancelled()
+    if (got.type === 'said') throw new GoBack(index, editedItem(items[index], got.text), false)
+    if (got.type === 'answer' && got.answer === 'point') throw new GoBack(index, items[index], true)
+  }
+
   interface Settled {
-    how: 'point' | 'manual' | 'skip' | 'keep'
+    how: 'point' | 'manual' | 'say' | 'skip' | 'keep'
     fixed?: Fixed
     /** what was pointed at for the fix */
     picks?: Picked[]
@@ -209,12 +269,12 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
    * Waits on a step that did not work (or that we are unsure of) until the person settles it, or the time runs out.
    * Skipping an unsure step keeps what was done ("looks fine, carry on").
    */
-  const hold = async (item: ScriptItem, atom: Atom | undefined, first: Verdict, did: string): Promise<Settled> => {
+  const hold = async (item: ScriptItem, atom: Atom | undefined, first: Verdict, did: string, start: PauseMode = 'asking'): Promise<Settled> => {
     const { stepId, partId } = here
     let verdict = first
     let tried: Fixed | undefined
     let triedOn: Picked[] = []
-    let mode: PauseMode = 'asking'
+    let mode: PauseMode = start
     const picks: Picked[] = []
     /** what the person did by hand while "I'll do it" was on */
     const acts: ManualAct[] = []
@@ -253,6 +313,8 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
       const got: Waited<Picked> = await pauser.wait<Picked>({
         id,
         accept,
+        says: mode === 'asking' && !!deps.locate,
+        editable: !!deps.rewind,
         onDeadline: (deadline) => deps.pause({ ...pause, deadline }),
         poll:
           mode === 'asking'
@@ -268,6 +330,43 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
         throw new Cancelled()
       }
       if (got.type === 'timeout') return giveUp(true)
+      if (got.type === 'edit') {
+        // (throws when the step is changed; otherwise the choices come back)
+        await askEdit()
+        continue
+      }
+      if (got.type === 'said') {
+        deps.pause(null)
+        await live.banner(null)
+        move(stepId, partId, 'running', 'Trying again with your hint')
+        here.declined = null
+        let said: Fixed
+        let on: Picked[] = []
+        try {
+          const r = await sayIt(item, atom, got.text)
+          said = r.fixed
+          on = r.picks
+        } catch (err) {
+          if (err instanceof Cancelled) throw err
+          said = { steps: [], did: '', changed: false, failed: String((err as Error)?.message ?? err).slice(0, 160) }
+        }
+        if (said.failed) {
+          verdict = { status: 'failed', why: said.failed }
+          tried = undefined
+          move(stepId, partId, 'failed', said.failed)
+          continue
+        }
+        tried = said
+        triedOn = on
+        if (!said.changed) {
+          verdict = { status: 'unsure', why: `${said.did}, but nothing on the screen changed` }
+          move(stepId, partId, 'unsure', verdict.why)
+          continue
+        }
+        move(stepId, partId, 'done', `${said.did} (from your hint)`)
+        report(`Step ${numberOf(item)} ("${item.said.slice(0, 80)}"): fixed with your hint — ${said.did}.`)
+        return leave({ how: 'say', fixed: said, picks: on })
+      }
       if (got.type === 'answer') {
         if (got.answer === 'skip') return giveUp(false)
         if (got.answer === 'continue') {
@@ -324,6 +423,36 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
     }
   }
 
+  /**
+   * "Say": this one action again, with the person's hint. A control the action uses is looked for with the hint and the
+   * engine does the action on it; an action that uses none (a key, a scroll, words that were not understood) is done again
+   * as the hint says it.
+   */
+  const sayIt = async (item: ScriptItem, atom: Atom | undefined, hint: string): Promise<{ fixed: Fixed; picks: Picked[] }> => {
+    const no = (failed: string) => ({ fixed: { steps: [], did: failed, changed: false, failed }, picks: [] })
+    if (atom && isPointable(atom)) {
+      const at = await deps.locate!(atom, hint, actionWords(atom))
+      if (!at) return no('I could not find it from your hint either')
+      const fixed = await fixer({ page: inp.page, gate: inp.gate, log, aim }, atom, [at])
+      actions += fixed.failed ? 0 : 1
+      return { fixed, picks: [at] }
+    }
+    const instead = hintAtoms(atom, hint)
+    if (!instead.length) {
+      const at = await deps.locate!(undefined, hint, item.said)
+      if (!at) return no('I could not find it from your hint either')
+      const fixed = await fixer({ page: inp.page, gate: inp.gate, log, aim }, undefined, [at])
+      actions += fixed.failed ? 0 : 1
+      return { fixed, picks: [at] }
+    }
+    const out = await run({ ...item, atoms: instead, unread: [], goal: undefined, explain: undefined })
+    actions += out.actions
+    const v = judge(out, instead[0])
+    const r = out.results[0]
+    if (v.status === 'failed' || !r) return no(v.why || 'it could not be done')
+    return { fixed: { steps: r.steps, did: didWords() || 'Done', changed: v.status === 'done' }, picks: [] }
+  }
+
   /** one call of the engine, with whatever goes wrong turned into a verdict */
   const run = async (one: ScriptItem): Promise<ScriptOutcome> => {
     try {
@@ -351,6 +480,7 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
     const asks: Array<{ atom?: Atom; unread?: string }> = [...item.atoms.map((atom) => ({ atom })), ...item.unread.map((unread) => ({ unread }))]
     for (const [k, { atom, unread }] of asks.entries()) {
       stopped()
+      await askEdit()
       const partId = step.parts[k].id
       startPart(step.id, partId)
       if (live.closed()) {
@@ -361,9 +491,13 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
         continue
       }
       move(step.id, partId, 'running')
+      // the person asked to point at what this step uses
+      const pointed = pointFirst === step.id
+      if (pointed) pointFirst = null
       let verdict: Verdict
       let out: ScriptOutcome | null = null
-      if (atom) {
+      if (pointed) verdict = { status: 'failed', why: 'you asked to point at it' }
+      else if (atom) {
         out = await run({ ...item, atoms: [atom], unread: [], goal: undefined, explain: undefined })
         actions += out.actions
         verdict = judge(out, atom)
@@ -385,10 +519,10 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
         if (atom) parts[k] = r?.parts[0] ?? { done: true, verified: true, changed: true }
         continue
       }
-      const settled = await hold(item, atom, verdict, verdict.status === 'unsure' && !missed ? didWords() : '')
-      if (settled.how === 'point' || settled.how === 'manual' || (settled.how === 'keep' && settled.fixed)) {
+      const settled = await hold(item, atom, verdict, verdict.status === 'unsure' && !missed ? didWords() : '', pointed ? 'pointing' : 'asking')
+      if (settled.how === 'point' || settled.how === 'manual' || settled.how === 'say' || (settled.how === 'keep' && settled.fixed)) {
         const steps = settled.fixed?.steps ?? []
-        fixes.push({ step: numberOf(item), asked: step.parts[k].asked, how: settled.how === 'manual' ? 'manual' : 'point', picks: settled.picks ?? [], steps })
+        fixes.push({ step: numberOf(item), asked: step.parts[k].asked, how: settled.how === 'manual' || settled.how === 'say' ? settled.how : 'point', picks: settled.picks ?? [], steps })
         pieces.push({ item, steps, areaText: r?.areaText ?? '', picks: [], skipped: [], seen: [], parts: [], status: 'done' })
         if (atom) parts[k] = { done: true, verified: true, changed: true }
         continue
@@ -444,7 +578,7 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
     const settled = await hold(item, undefined, { status, why: failure }, '')
     if (settled.fixed || settled.how === 'manual') {
       const steps = settled.fixed?.steps ?? []
-      fixes.push({ step: numberOf(item), asked: item.said, how: settled.how === 'manual' ? 'manual' : 'point', picks: settled.picks ?? [], steps })
+      fixes.push({ step: numberOf(item), asked: item.said, how: settled.how === 'manual' || settled.how === 'say' ? settled.how : 'point', picks: settled.picks ?? [], steps })
       // the person's fix stands in for what the planner could not do
       for (let k = results.length - 1; k >= 0; k--) if (results[k].status === 'not-done' && numberOf(results[k].item) === numberOf(item)) results.splice(k, 1)
       results.push({ item: { ...item, goal: undefined }, steps, areaText: '', picks: [], skipped: [], seen: [], parts: [], status: 'done' })
@@ -455,27 +589,110 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
     }
   }
 
+  /** how far everything had got when each step began, so a changed step can be started from again */
+  const marks: Array<{ results: number; skipped: number; fixes: number; report: number; captured: number; last?: string }> = []
+  let pointFirst: string | null = null
+
+  const doItem = async (i: number): Promise<void> => {
+    const item = items[i]
+    const step = board.steps[i]
+    marks[i] = { results: results.length, skipped: skippedAll.length, fixes: fixes.length, report: board.report.length, captured: deps.rewind?.captured().length ?? 0, last }
+    if (item.login || ONLY_SAYS(item)) {
+      const did = item.login ? 'Signed in with the sign-in you set up' : 'Nothing to click: this is only said in the video'
+      move(step.id, step.parts[0].id, 'running')
+      move(step.id, step.parts[0].id, 'done', did)
+      results.push({ item, steps: [], areaText: '', picks: [], skipped: [], seen: [], parts: [], status: item.login ? 'login' : 'narrated' })
+      return
+    }
+    inp.log(`  step ${numberOf(item)}: ${item.said}`)
+    if (!item.atoms.length && item.goal) return doGoal(item, step)
+    // a step with nothing understood in it at all pauses like any other
+    const r = await doActions(item.atoms.length || item.unread.length ? item : { ...item, unread: [item.said] }, step)
+    results.push({ ...r, item })
+    for (const s of r.skipped) skippedAll.push({ ...s, n: numberOf(item), said: item.said })
+  }
+
+  /**
+   * Back to step `to.index`, as changed: the app is opened as it was before the first step, the saved actions of the steps
+   * before it are done again (nothing is decided again, no model is asked), and the run goes on live from there. A saved
+   * action that no longer fits is where the live run takes over instead. Answers the step to go on from.
+   */
+  const goBack = async (to: GoBack): Promise<number> => {
+    const rewind = deps.rewind!
+    const kept = rewind.captured().slice(0, marks[to.index].captured)
+    // the saved actions of each earlier step, each naming exactly the control that was used
+    const before = results.slice(0, marks[to.index].results)
+    const located = attachLocators(before.flatMap((r) => r.steps), kept)
+    let at = 0
+    const saved = marks.slice(0, to.index).map((_, j) => {
+      const n = results.slice(marks[j].results, marks[j + 1].results).reduce((sum, r) => sum + r.steps.length, 0)
+      return located.slice(at, (at += n))
+    })
+    const changed = to.item.said !== items[to.index].said
+    items[to.index] = to.item
+    const fresh = boardFor(items)
+    // from the changed step on, everything is waiting again
+    const reset = (from: number) => {
+      board = { ...board, finished: false, steps: board.steps.map((s, i) => (i >= from ? fresh.steps[i] : s)) }
+    }
+    reset(to.index)
+    show()
+    await live.banner('Going back: repeating the steps that worked')
+    let resume = to.index
+    if (!(await rewind.restart())) resume = 0
+    else {
+      for (let j = 0; j < resume; j++) {
+        for (const st of saved[j]) {
+          stopped()
+          // waiting is only for the film; what the person did by hand is asked for again by running the step
+          if (st.kind === 'wait') continue
+          here = { stepId: board.steps[j].id, partId: board.steps[j].parts[0].id, approved: new Set(), declined: null }
+          const word = st.label && (st.kind === 'click' || st.kind === 'dblclick') ? realWorldEffect(st.label) : null
+          // an action with a real effect is asked about again before it happens again
+          if (word && !(await confirm(st.label!, word))) continue
+          if (!(await rewind.replay({ ...st, id: `again-${j}`, beat: 0 } as Step))) {
+            inp.log(`  step ${numberOf(items[j])} could not be repeated as saved, so it is done again from here`)
+            resume = j
+            break
+          }
+        }
+        if (resume === j) break
+      }
+    }
+    await live.banner(null)
+    const mark = marks[resume]
+    results.length = mark.results
+    skippedAll.length = mark.skipped
+    fixes.length = mark.fixes
+    last = mark.last
+    rewind.forget(mark.captured)
+    reset(resume)
+    board = { ...board, report: board.report.slice(0, mark.report) }
+    if (changed) report(`Step ${numberOf(to.item)} was changed to "${to.item.said.slice(0, 120)}" before the video was recorded.`)
+    marks.length = resume
+    pointFirst = to.point && resume === to.index ? board.steps[to.index].id : null
+    show()
+    return resume
+  }
+
   show()
   try {
-    for (const [i, item] of inp.script.items.entries()) {
-      stopped()
-      const step = board.steps[i]
-      if (item.login || ONLY_SAYS(item)) {
-        const did = item.login ? 'Signed in with the sign-in you set up' : 'Nothing to click: this is only said in the video'
-        move(step.id, step.parts[0].id, 'running')
-        move(step.id, step.parts[0].id, 'done', did)
-        results.push({ item, steps: [], areaText: '', picks: [], skipped: [], seen: [], parts: [], status: item.login ? 'login' : 'narrated' })
-        continue
+    let i = 0
+    for (;;) {
+      try {
+        for (; i < items.length; i++) {
+          stopped()
+          await askEdit()
+          await doItem(i)
+        }
+        // asked for while the last step ran
+        await askEdit()
+        break
+      } catch (err) {
+        if (!(err instanceof GoBack)) throw err
+        // a step that was under way has its mark; one that was about to start does not need one
+        i = await goBack(err)
       }
-      inp.log(`  step ${numberOf(item)}: ${item.said}`)
-      if (!item.atoms.length && item.goal) {
-        await doGoal(item, step)
-        continue
-      }
-      // a step with nothing understood in it at all pauses like any other
-      const r = await doActions(item.atoms.length || item.unread.length ? item : { ...item, unread: [item.said] }, step)
-      results.push({ ...r, item })
-      for (const s of r.skipped) skippedAll.push({ ...s, n: numberOf(item), said: item.said })
     }
   } catch (err) {
     if (!(err instanceof Cancelled)) throw err

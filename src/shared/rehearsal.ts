@@ -23,6 +23,8 @@ export interface RehearsalStep extends RehearsalPart {
   n: number
   /** sub-steps (open the menu, pick "Red"), shown collapsed under the step */
   parts: RehearsalPart[]
+  /** the person may change this step now: the steps before it are repeated, and it and the ones after it are done again */
+  editable?: boolean
 }
 
 export interface RehearsalBoard {
@@ -37,8 +39,8 @@ export type PauseMode = 'asking' | 'pointing' | 'doing'
 
 export interface RehearsalPause {
   id: string
-  /** problem: a step did not work (or we are unsure) · confirm: the next action has a real effect */
-  kind: 'problem' | 'confirm'
+  /** problem: a step did not work (or we are unsure) · confirm: the next action has a real effect · edit: the person is changing a step */
+  kind: 'problem' | 'confirm' | 'edit'
   mode: PauseMode
   stepId: string
   partId?: string
@@ -46,6 +48,8 @@ export interface RehearsalPause {
   message: string
   /** when the step is skipped if nobody answers (epoch ms) */
   deadline: number
+  /** an edit: the step's words as they are now */
+  text?: string
   /** a picture of the page (a data: address) when the page is not in a window the person can see (a recording): Point is a click on it */
   shot?: string
 }
@@ -55,6 +59,8 @@ export const REHEARSAL_ANSWERS: readonly RehearsalAnswer[] = ['point', 'doit', '
 
 /** how long a pause waits for the person before the step is skipped */
 export const REHEARSAL_TIMEOUT_MS = 90_000
+/** the longest hint, or new wording for a step, that is taken */
+export const MAX_SAID = 600
 
 // ---------------------------------------------------------------- the state machine
 

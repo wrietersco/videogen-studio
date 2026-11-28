@@ -8,7 +8,9 @@ import { livePage } from './rehearsal/live'
 import { rehearseScript, type RehearsalFix, type RehearsalHooks } from './rehearsal/runner'
 import { attachLocators, captureLocator, type Captured } from './rehearsal/locator'
 import { replayControl, withoutSignIn, type ReplayControl } from './rehearsal/replay'
-import { loadSession, loadStartState, saveSession, saveStartState } from './rehearsal/session'
+import { loadSession, loadStartState, restoreSnapshot, saveSession, saveStartState, takeSnapshot, type Snapshot } from './rehearsal/session'
+import { asksToSignIn } from './rehearsal/signin'
+import { locateByHint } from './rehearsal/hint'
 import type { RehearsalBoard } from '../../shared/rehearsal'
 import { followPopups } from './popups'
 import { scrubMap, scrubText } from './detect'
@@ -346,7 +348,9 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
   if (inp.replay && !canShowWindow()) throw new Error('Recording your checked steps needs Edge or Chrome installed, because you can help in a browser window. Install one and try again.')
   // a replay is filmed like any recording, in a browser nobody sees (a browser window on the screen gives pictures of the page
   // at the wrong size whenever anything else takes a picture of it); the person helps through a picture, or a window of their own
-  const browser = await launch({ ...device, userDataDir: profile ?? inp.replay?.profileDir ?? join(inp.runDir, 'profile'), headless: inp.signIn !== 'self' && !inp.rehearse, fitToScreen: !!inp.rehearse, hidden: !!inp.rehearse?.hidden }).catch((err) => {
+  // signing in is one of the person's steps: the film starts signed out, in a fresh browser, and shows it
+  const filmSignIn = !!inp.replay && (inp.signIn === 'saved' || inp.signIn === 'none') && asksToSignIn(inp.rehearsed?.script)
+  const browser = await launch({ ...device, userDataDir: profile ?? (filmSignIn ? undefined : inp.replay?.profileDir) ?? join(inp.runDir, 'profile'), headless: inp.signIn !== 'self' && !inp.rehearse, fitToScreen: !!inp.rehearse, hidden: !!inp.rehearse?.hidden }).catch((err) => {
     if (profile) throw new Error(`The signed-in browser profile could not be opened (${String((err as Error)?.message ?? err).slice(0, 120)}). Close the sign-in window if it is still open, then try again.`)
     throw err
   })
@@ -367,7 +371,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     const ctx = profile || watched ? browser.defaultBrowserContext() : await browser.createBrowserContext()
     const page = (watched ? (await browser.pages())[0] : undefined) ?? (await ctx.newPage())
     // the sign-in of the rehearsal: cookies that only last while the browser is open were kept for this
-    if (inp.replay) {
+    if (inp.replay && !filmSignIn) {
       const n = await loadSession(page, inp.replay.profileDir)
       if (n) say(`Carried over the sign-in from the step check (${n} cookie${n === 1 ? '' : 's'}).`)
     }
@@ -457,23 +461,26 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       throw new Error(`The saved sign-in profile is not signed in to ${displayHost(inp.startUrl)} (it still shows the sign-in page), so no video was made. Press "Sign in once" in Record an app, sign in in the window that opens, close it, and start again.`)
     }
     let signedIn = false
-
-    if (L.detected && useVault && L.usernameSelector && L.passwordSelector && L.submitSelector) {
-      hooks.progress('explore', 'Signing in (attempt 1 of 2)')
-      const r = await runPlaybook(
+    const signIn = () =>
+      runPlaybook(
         page,
         {
           version: 1,
           title: 'sign-in',
           startUrl: inp.startUrl,
           steps: [
-            { id: 'l1', beat: 0, kind: 'type', selector: L.usernameSelector, label: 'username', text: '{{secret:username}}' },
-            { id: 'l2', beat: 0, kind: 'type', selector: L.passwordSelector, label: 'password', text: '{{secret:password}}' },
-            { id: 'l3', beat: 0, kind: 'click', selector: L.submitSelector, label: L.submitLabel, intent: 'login-submit', expect: { selectorGone: L.passwordSelector } }
+            { id: 'l1', beat: 0, kind: 'type', selector: L.usernameSelector!, label: 'username', text: '{{secret:username}}' },
+            { id: 'l2', beat: 0, kind: 'type', selector: L.passwordSelector!, label: 'password', text: '{{secret:password}}' },
+            { id: 'l3', beat: 0, kind: 'click', selector: L.submitSelector!, label: L.submitLabel, intent: 'login-submit', expect: { selectorGone: L.passwordSelector! } }
           ]
         },
         { vault: { username: vault.username, password: vault.password }, gate, redaction, pace: 0, log: say }
       )
+
+    // (a film that shows signing in signs in once, on camera, not here as well)
+    if (L.detected && useVault && !filmSignIn && L.usernameSelector && L.passwordSelector && L.submitSelector) {
+      hooks.progress('explore', 'Signing in (attempt 1 of 2)')
+      const r = await signIn()
       if (!r.ok) throw new Error(`Signing in did not work (${r.failure}). Check the username and password, or choose "I'll sign in myself".`)
       await settle(page)
       const after = await scoutPage(page, scoutDir, 'p0-after-login', { revealIdentifiers: reveal })
@@ -525,6 +532,15 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     const captured: Captured[] = []
     const goals = goalPlanHook({ gate, chat: inp.chat, vision: visionPicker(inp.chat), brief: ctxClean, secrets, known: pages, script: () => doneScript, signal: inp.signal })
     let startKept = false
+    let startAs = null as Snapshot | null
+    /** the step engine decides a saved step again from its words (with a model looking at the screen when one is given) */
+    const redecideBy = (vision: VisionPick | undefined) => async (p: Page, st: Step): Promise<string | null> => {
+      const target = st.find?.target ?? st.label ?? st.at?.name ?? st.at?.text
+      if (!target) return null
+      const find = st.find ?? { target, kind: st.kind === 'type' ? ('type' as const) : st.kind === 'select' ? ('select' as const) : st.kind === 'hover' ? ('hover' as const) : ('click' as const) }
+      const l = await locateControl(p, { find, label: st.label ?? target }, { relaxed: true, said: st.label ?? target, vision, gate, log: say })
+      return l.found?.selector ?? null
+    }
     const runSteps = async (s: StepScript): Promise<void> => {
       // what the app keeps in the browser before any step is done: the recording starts from it again
       if (inp.rehearse && !startKept) {
@@ -534,6 +550,8 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       }
       beganAt = page.url()
       doneScript = s
+      // what a changed step goes back to
+      if (inp.rehearse) startAs = await takeSnapshot(page).catch(() => null)
       const how = { page, gate, script: s, log: say, signal: inp.signal, vision: visionPicker(inp.chat), planGoal: goals.plan }
       if (rehearsal) {
         const done = await rehearseScript(how, {
@@ -541,6 +559,29 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
           remember: async (selector) => {
             const at = await captureLocator(page, selector)
             if (at) captured.push({ selector, at })
+          },
+          locate: (atom, hint, asked) => locateByHint({ page, gate, log: say, vision: visionPicker(inp.chat) }, atom, hint, asked),
+          rewind: {
+            // the app as it was before the first step: its page, what it kept in the browser, and signed in again if it asks
+            restart: async () => {
+              if (!startAs || !(await restoreSnapshot(page, startAs).catch(() => false))) return false
+              await settle(page)
+              if (signedIn && useVault && L.passwordSelector && (await page.$(L.passwordSelector).catch(() => null))) {
+                await signIn()
+                await openPage(page, beganAt, 30000).catch(() => false)
+              }
+              return true
+            },
+            // no model here: the saved control, else the step's own words read by the rules
+            replay: async (st) => {
+              const r = await runPlaybook(page, { version: 1, title: 'repeat', startUrl: beganAt, steps: [st] }, {
+                vault: { username: vault.username, password: vault.password }, gate, redaction, pace: 0, log: say,
+                saved: { redecide: redecideBy(undefined), stuck: async () => 'skip', manual: async () => 'skip' }
+              })
+              return r.ok && !r.skipped?.length
+            },
+            captured: () => captured,
+            forget: (keep) => { captured.length = keep }
           }
         })
         result = { board: done.board, fixes: done.fixes }
@@ -578,7 +619,9 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       // it does in the app (an order, a message). A saved control that is gone is dealt with while recording.
       reused = inp.reuse
       // the rehearsal did the steps for real: what the app kept in the browser goes back to how it was before them
-      const restored = inp.replay.dir ? await loadStartState(page, inp.replay.dir).catch(() => -1) : -1
+      // (a film that shows signing in starts from a browser that knows nothing, so there is nothing to put back or to leave out)
+      const restored = inp.replay.dir && !filmSignIn ? await loadStartState(page, inp.replay.dir).catch(() => -1) : -1
+      if (filmSignIn) reuseNotes.push('Signing in is one of your steps, so the video starts signed out and shows it (the password is hidden).')
       if (restored >= 0) {
         say(`Put back what the app had saved in the browser before the rehearsal (${restored} entr${restored === 1 ? 'y' : 'ies'}).`)
         reuseNotes.push('What the app keeps in the browser was put back to how it was before your steps were checked, so the video starts the same way. Changes the check made on the app\u2019s own server stay.')
@@ -586,7 +629,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       // still signed in from the rehearsal: the film does not sign in again
       const pw = inp.reuse.playbook.steps.find((st) => st.kind === 'type' && /\{\{secret:password\}\}/.test(st.text ?? ''))
       const form = inp.reuse.playbook.steps.find((st) => st.kind === 'goto' && st.focus === 'form' && st.url)
-      if (pw?.selector) {
+      if (pw?.selector && !filmSignIn) {
         if (form?.url) await openPage(page, form.url).catch(() => false)
         const stillAsks = await page.$(pw.selector).then((h) => !!h).catch(() => false)
         if (!stillAsks) {
@@ -734,7 +777,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     hooks.progress('record', inp.replay ? 'Recording your steps' : inp.signIn === 'saved' ? 'Recording (signing in again, attempt 2 of 2)' : 'Recording')
     // what the scout found to be sensitive (a login name, an email box) is blurred in every frame
     const recRedaction: RedactionConfig = { ...redaction, selectors: map.sensitiveSelectors }
-    const rctx = profile || inp.replay ? browser.defaultBrowserContext() : await browser.createBrowserContext()
+    const rctx = profile || (inp.replay && !filmSignIn) ? browser.defaultBrowserContext() : await browser.createBrowserContext()
     const rpage: Page = await rctx.newPage()
     await enforcePolicy(rpage, gate)
     followPopups(rpage, gate, (p) => prepare(p, recRedaction), say)
@@ -802,12 +845,12 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
         resume: () => rec.resume(),
         playbook: plan.playbook,
         // the step engine decides the step again from its words (a model looks at the screen when there is one)
-        redecide: async (p, st) => {
-          const target = st.find?.target ?? st.label ?? st.at?.name ?? st.at?.text
-          if (!target) return null
-          const find = st.find ?? { target, kind: st.kind === 'type' ? ('type' as const) : st.kind === 'select' ? ('select' as const) : st.kind === 'hover' ? ('hover' as const) : ('click' as const) }
-          const l = await locateControl(p, { find, label: st.label ?? target }, { relaxed: true, said: st.label ?? target, vision, gate, log: say })
-          return l.found?.selector ?? null
+        redecide: redecideBy(vision),
+        hint: async (p, st, text) => {
+          const name = st.label ?? st.find?.target ?? st.at?.name ?? 'the control'
+          const find = st.find ?? { target: name, kind: st.kind === 'type' ? ('type' as const) : ('click' as const) }
+          const atom = st.kind === 'type' ? { action: 'type' as const, label: name, text: st.text ?? '', find } : st.kind === 'select' ? { action: 'select' as const, label: name, option: st.text ?? '', find } : st.kind === 'hover' ? { action: 'hover' as const, label: name, find } : { action: 'click' as const, label: name, find }
+          return (await locateByHint({ page: p, gate, log: say, vision }, atom, text, `${st.kind} ${name}`))?.selector ?? null
         }
       })
       inp.replay.hooks.board(replay.board())
