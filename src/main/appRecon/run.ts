@@ -687,7 +687,9 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     if (!(await openPage(rpage, plan.playbook.startUrl, 30000))) throw new Error(BROWSER_CHECK)
     await new Promise((r) => setTimeout(r, 400))
     const rec = new FrameRecorder(rpage, join(inp.runDir, 'frames'))
-    await rec.start(Math.round(screen.width * screen.scale), Math.round(screen.height * screen.scale), { sharp: screen.mobile })
+    // a replay is filmed in a window shrunk to fit the screen: its screencast pictures would be smaller than the film, so the
+    // pictures are taken at the film's own size instead
+    await rec.start(Math.round(screen.width * screen.scale), Math.round(screen.height * screen.scale), { sharp: screen.mobile || !!inp.replay })
     let replay: ReplayControl | null = null
     if (inp.replay) {
       const vision = visionPicker(inp.chat)
