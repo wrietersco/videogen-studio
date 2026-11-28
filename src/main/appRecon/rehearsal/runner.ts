@@ -21,6 +21,8 @@ export interface RehearsalHooks {
   board: (board: RehearsalBoard) => void
   pause: (pause: RehearsalPause | null) => void
   pauser: Pauser
+  /** the browser window starts off the screen and comes up when the person is needed (they did not ask to watch) */
+  hidden?: boolean
 }
 
 /** a step the person fixed: what Phase 2 will replay */

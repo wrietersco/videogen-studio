@@ -15,8 +15,7 @@ import { ReviseCancelled, editIsEmpty, interpretRevision, needsRerecord, reviseR
 import { readStyle, youtubeReadiness } from './style'
 import { REHEARSAL_ANSWERS, type RehearsalAnswer, type RehearsalBoard, type RehearsalPause } from '../../shared/rehearsal'
 import { Pauser } from './rehearsal/pauser'
-import { Playbook } from '../../shared/appRecon'
-import type { Plan } from './planner'
+import { makeVideo } from './rehearsal/make'
 import { RunCancelled, runAppRecording, type MediaTools, type RunHooks, type RunInput, type RunOutput } from './run'
 import { meter, readProjectUsage, type ProjectUsage } from '../usage/meter'
 import type { AppReconStore } from './store'
@@ -31,8 +30,6 @@ export interface AppReconIpcDeps {
   setBusy: (busy: boolean) => void
   /** whether the AI writer and voice may be used on this account, and if not, why */
   ai: () => { available: boolean; reason?: string }
-  /** true when starting AI work counts as one of the plan's videos (a rehearsal then runs without AI) */
-  aiCountsAsVideo?: () => boolean
   providers: () => { chat: LLMProvider | null; speech: SpeechProvider | null }
   /** runs work that calls AI models as one AI video of the person's plan */
   aiJob: <T>(projectKey: string, title: string, fn: () => Promise<T>) => Promise<T>
@@ -48,6 +45,8 @@ export interface AppReconIpcDeps {
   capabilities?: () => CapabilityReport
   /** replaceable for tests */
   runner?: (input: RunInput, hooks: RunHooks) => Promise<RunOutput>
+  /** whether a browser window can be opened to check the steps in (replaceable for tests) */
+  canRehearse?: () => boolean
 }
 
 interface StartOptions {
@@ -60,10 +59,8 @@ interface StartOptions {
   platform?: PlatformId
   /** the video this one changes, and the summary shown under it */
   parent?: { runId: string; revision: RecordingRevision }
-  /** try the steps in a visible browser, waiting for the person where one fails; no video is made */
-  rehearse?: boolean
-  /** make the video by repeating the newest finished rehearsal of the app (its steps and its sign-in) */
-  replay?: boolean
+  /** show the browser while the steps are checked (otherwise it only comes up when a step needs the person) */
+  watch?: boolean
 }
 
 const DOC_EXT =new Set(['.txt', '.md', '.markdown', '.csv', '.json'])
@@ -71,7 +68,7 @@ const MAX_DOC = 200 * 1024
 
 export function registerAppReconIpc(d: AppReconIpcDeps): void {
   const runner = d.runner ?? runAppRecording
-  let current: { runId: string; appId: string; abort: AbortController; handoff?: () => void; review?: (edits: ReviewEdits | null) => void; decide?: (answers: DecisionAnswer[] | null) => void; control: { takeover: boolean }; rehearsal?: { pauser: Pauser; board: RehearsalBoard | null; pause: RehearsalPause | null; replay?: boolean } } | null = null
+  let current: { runId: string; appId: string; abort: AbortController; handoff?: () => void; review?: (edits: ReviewEdits | null) => void; decide?: (answers: DecisionAnswer[] | null) => void; control: { takeover: boolean }; rehearsal?: { pauser: Pauser; board: RehearsalBoard | null; pause: RehearsalPause | null; phase: 'check' | 'record'; watch: boolean } } | null = null
   const fail = (err: unknown) => ({ ok: false as const, error: String((err as Error)?.message ?? err) })
   const send = (e: RunEvent) => d.emit('apprec:event', e)
   const notify = (title: string, body: string) => {
@@ -87,7 +84,7 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
     runs: d.store.runs(),
     ai: d.ai(),
     youtube: youtubeReadiness(d.ai(), !!d.gemini?.()),
-    current: current ? { runId: current.runId, appId: current.appId, ...(current.rehearsal ? { rehearsal: { board: current.rehearsal.board, pause: current.rehearsal.pause }, ...(current.rehearsal.replay ? { replay: true } : {}) } : {}) } : null
+    current: current ? { runId: current.runId, appId: current.appId, ...(current.rehearsal ? { rehearsal: { board: current.rehearsal.board, pause: current.rehearsal.pause, phase: current.rehearsal.phase, watch: current.rehearsal.watch } } : {}) } : null
   }))
 
   ipcMain.handle('apprec:save', (_e, raw: unknown) => {
@@ -169,13 +166,10 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
     return true
   })
 
-  ipcMain.handle('apprec:start', (_e, id: unknown, opts?: unknown) => startRun(id, { reuse: !!(opts && typeof opts === 'object' && (opts as { reuse?: unknown }).reuse === true) }))
-
-  /** try the app's steps for real, without making a video */
-  ipcMain.handle('apprec:rehearse', (_e, id: unknown) => startRun(id, { rehearse: true }))
-
-  /** make the video from the newest rehearsal: its steps are repeated as they were done, in a window you can help in */
-  ipcMain.handle('apprec:replay', (_e, id: unknown) => startRun(id, { replay: true }))
+  ipcMain.handle('apprec:start', (_e, id: unknown, opts?: unknown) => {
+    const o = (opts && typeof opts === 'object' ? opts : {}) as { reuse?: unknown; watch?: unknown }
+    return startRun(id, { reuse: o.reuse === true, watch: o.watch === true })
+  })
 
   /** Point on the picture of the page a recording is paused on (0..1 across and down) */
   ipcMain.handle('apprec:rehearsalPoint', (_e, pauseId: unknown, fx: unknown, fy: unknown) => {
@@ -189,24 +183,7 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
     return current?.rehearsal?.pauser.answer(pauseId, answer as RehearsalAnswer) ?? false
   })
 
-  /** the newest finished rehearsal of an app: its saved path and the browser profile it signed in with (null: none) */
-  function rehearsedPath(appId: string): { plan: Plan; profileDir: string; dir: string } | null {
-    const last = d.store
-      .runs()
-      .filter((r) => r.appId === appId && r.kind === 'rehearsal' && r.status === 'done')
-      .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))[0]
-    if (!last) return null
-    const dir = d.store.runDir(last.id)
-    try {
-      const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8')) as Plan
-      if (!Playbook.safeParse(plan.playbook).success || !Array.isArray(plan.beats)) return null
-      return { plan: { ...plan, notes: Array.isArray(plan.notes) ? plan.notes : [] }, profileDir: join(dir, 'profile'), dir }
-    } catch {
-      return null
-    }
-  }
-
-  /** one full run: explore, plan, record, produce. Also how a typed change that alters what is filmed is made (the change is added to the brief). */
+  /** one full run: check the steps, record, produce. Also how a typed change that alters what is filmed is made (the change is added to the brief). */
   async function startRun(id: unknown, o: StartOptions) {
     if (!isAppId(id)) return fail('Invalid app')
     const app = d.store.get(id)
@@ -221,40 +198,22 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
       if (signInWin) return fail('The sign-in window is still open. Sign in there, close it, then start the recording.')
       if (!existsSync(d.store.profileDir(id))) return fail('Press “Sign in once” first: sign in to the app in the window that opens, close it, then start the recording.')
     }
-    const replay = o.replay === true ? rehearsedPath(id) : null
-    if (o.replay === true && !replay) return fail('There is no finished rehearsal of this app to record. Press “Rehearse” first, and let it finish.')
-    if (replay && !canShowWindow()) return fail('Recording what you rehearsed needs Edge or Chrome installed, because you can help in a browser window. Install one and try again.')
     const ai = d.ai()
-    const rehearse = o.rehearse === true
-    // a rehearsal must not spend one of the plan's videos: the person has made nothing yet
-    const noAiForRehearsal = rehearse && app.useAi && ai.available && !!d.aiCountsAsVideo?.()
-    const useAi = app.useAi && ai.available && !noAiForRehearsal
+    const useAi = app.useAi && ai.available
+    const watch = o.watch === true
 
-    // rehearsals are not listed, so only the newest one of an app is kept
-    if (rehearse) {
-      for (const old of d.store.runs().filter((r) => r.appId === id && r.kind === 'rehearsal')) {
-        const dir = d.store.runDir(old.id)
-        const usage = readProjectUsage(dir)
-        rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
-        // what it cost stays in the totals
-        d.forgetRun?.(old.id, usage)
-      }
-    }
     const rec = d.store.newRun(id)
-    if (rehearse) {
-      rec.kind = 'rehearsal'
-      d.store.saveRun(rec)
-    }
     if (o.parent) {
       rec.parentRunId = o.parent.runId
       d.store.saveRun(rec)
     }
     const abort = new AbortController()
     const control = { takeover: false }
-    const pauser = rehearse || replay ? new Pauser({ signal: abort.signal }) : null
-    current = { runId: rec.id, appId: id, abort, control, ...(pauser ? { rehearsal: { pauser, board: null, pause: null, ...(replay ? { replay: true } : {}) } } : {}) }
+    const pauser = new Pauser({ signal: abort.signal })
+    // reused steps are not rehearsed: the recording checks and repairs them itself
+    current = { runId: rec.id, appId: id, abort, control, ...(reuse ? {} : { rehearsal: { pauser, board: null, pause: null, phase: 'check' as const, watch } }) }
     d.setBusy(true)
-    send({ kind: 'started', runId: rec.id, appId: id, ...(rehearse || replay ? { rehearsal: true } : {}), ...(replay ? { replay: true } : {}) })
+    send({ kind: 'started', runId: rec.id, appId: id, ...(watch && !reuse ? { watch: true } : {}) })
 
     const hooks: RunHooks = {
       progress: (stage, message) => {
@@ -280,29 +239,26 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
         })
     }
 
-    const rehearsalHooks: RunInput['rehearse'] = pauser
-      ? {
-          pauser,
-          board: (board) => {
-            if (current?.rehearsal) current.rehearsal.board = board
-            send({ kind: 'rehearsal', runId: rec.id, board })
-          },
-          pause: (pause) => {
-            const before = current?.rehearsal?.pause?.id
-            if (current?.rehearsal) current.rehearsal.pause = pause
-            send({ kind: 'rehearsal-pause', runId: rec.id, pause })
-            // told once per question, not each time its countdown starts again
-            if (pause && pause.id !== before && pause.mode !== 'pointing') notify(replay ? 'Your recording needs you' : 'Your rehearsal needs you', pause.message)
-          }
-        }
-      : undefined
+    const view: NonNullable<RunInput['rehearse']> = {
+      pauser,
+      board: (board) => {
+        if (current?.rehearsal) current.rehearsal.board = board
+        send({ kind: 'rehearsal', runId: rec.id, board })
+      },
+      pause: (pause) => {
+        const before = current?.rehearsal?.pause?.id
+        if (current?.rehearsal) current.rehearsal.pause = pause
+        send({ kind: 'rehearsal-pause', runId: rec.id, pause })
+        // told once per question, not each time its countdown starts again
+        if (pause && pause.id !== before && pause.mode !== 'pointing') notify('Your video needs you', pause.message)
+      }
+    }
 
     // PARI: the agent asks the person about models and misses (or decides on autopilot), and reports every part it checks
-    const pari: RunInput['pari'] = reuse || replay
+    const pari: RunInput['pari'] = reuse
       ? undefined
       : {
-          // a rehearsal makes nothing, so there are no model choices to ask about
-          mode: rehearse || app.agentMode === 'autopilot' ? 'autopilot' : 'ask',
+          mode: app.agentMode === 'autopilot' ? 'autopilot' : 'ask',
           capabilities: d.capabilities?.() ?? { access: useAi ? 'plan' : 'programmatic', jobs: [], limits: [] },
           emit: (e) => d.emit('apprec:event', { ...e, runId: rec.id }),
           decide: (requests: DecisionRequest[]) =>
@@ -332,15 +288,13 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
       depth: app.depth,
       targetSec,
       platform: o.platform ?? app.platform,
-      reviewFirst: rehearse ? false : app.reviewFirst,
-      rehearse: rehearse ? rehearsalHooks : undefined,
-      ...(replay && rehearsalHooks ? { replay: { profileDir: app.signIn === 'profile' ? d.store.profileDir(id) : replay.profileDir, hooks: rehearsalHooks, dir: replay.dir } } : {}),
+      reviewFirst: app.reviewFirst,
       brand: brandSourceOf(app.brandSource, !!app.brandId) === 'kit' && app.brandId ? (d.brand?.(app.brandId) ?? undefined) : undefined,
       siteBrand: brandSourceOf(app.brandSource, !!app.brandId) === 'site',
       signal: abort.signal,
-      reuse: replay?.plan ?? savedPlan ?? undefined,
+      reuse: savedPlan ?? undefined,
       control,
-      media: { tools: useAi && !rehearse ? (d.media?.(rec.id) ?? null) : null, clips: app.aiMedia === true, music: app.aiMusic === true },
+      media: { tools: useAi ? (d.media?.(rec.id) ?? null) : null, clips: app.aiMedia === true, music: app.aiMusic === true },
       pari
     }
     let styleNotes: string[] = []
@@ -350,7 +304,7 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
       let look: RunInput['look']
       let musicMood: RunInput['musicMood']
       let styleDirection: RunInput['styleDirection']
-      if (!rehearse && (app.styleImages.length || app.styleVideo || app.styleLinks?.length)) {
+      if (app.styleImages.length || app.styleVideo || app.styleLinks?.length) {
         try {
           // a YouTube link is read by the AI, so it only runs when the AI is on for this video
           const st = await readStyle(app.styleImages, app.styleVideo, { links: app.styleLinks, guidance: app.styleNotes, gemini: useAi ? (d.gemini?.() ?? null) : null })
@@ -362,7 +316,17 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
           styleNotes = [`The reference could not be used: ${String((err as Error)?.message ?? err)}`]
         }
       }
-      return runner({ ...base, chat: p.chat, speech: p.speech, look, musicMood, styleDirection }, hooks)
+      // checking the steps and recording them are one video: one AI job covers both
+      return makeVideo({ ...base, chat: p.chat, speech: p.speech, look, musicMood, styleDirection }, hooks, {
+        runner,
+        canRehearse: d.canRehearse?.() ?? canShowWindow(),
+        watch,
+        view,
+        onRecording: () => {
+          if (current?.rehearsal) Object.assign(current.rehearsal, { board: null, pause: null, phase: 'record' })
+          send({ kind: 'phase', runId: rec.id, phase: 'record' })
+        }
+      })
     }
 
     void (async () => {
@@ -389,12 +353,11 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
           ...(out.partial ? { partial: out.partial } : {}),
           ...(o.parent ? { parentRunId: o.parent.runId, revision: o.parent.revision } : {})
         }
-        if (out.video) d.store.savePlan(id, out.plan)
+        if (out.video) d.store.savePlan(id, out.keep ?? out.plan)
         record.notes = [...record.notes, ...(out.brandNotes ?? []), ...(out.mediaNotes ?? []), ...styleNotes]
-        if (rehearse) record.notes = [...(board?.report ?? []), ...(noAiForRehearsal ? ['The AI helper was not used, so this rehearsal did not use one of your plan\u2019s videos.'] : [])]
         d.store.saveRun(record)
         send({ kind: 'done', runId: rec.id, run: record })
-        notify(rehearse ? 'Your rehearsal is finished' : 'Your app video is ready', app.name)
+        notify('Your app video is ready', app.name)
       } catch (err) {
         const cancelled = err instanceof RunCancelled || abort.signal.aborted
         record = { ...rec, status: cancelled ? 'cancelled' : 'failed', finishedAt: new Date().toISOString(), error: cancelled ? undefined : String((err as Error)?.message ?? err) }

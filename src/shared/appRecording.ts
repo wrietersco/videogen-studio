@@ -111,9 +111,7 @@ export interface RecordingRevision {
 }
 
 export interface RunRecord {
-  /** a rehearsal: the steps were tried in a browser and no video was made */
-  kind?: 'rehearsal'
-  /** how a rehearsal's steps went */
+  /** how the steps went when they were checked before recording */
   rehearsal?: RehearsalBoard
   id: string
   appId: string
@@ -155,10 +153,12 @@ export interface ReviewEdits {
 }
 
 export type RunEvent =
-  | { kind: 'started'; runId: string; appId: string; rehearsal?: boolean; replay?: boolean }
-  /** a rehearsal's step list, each time a status changes */
+  | { kind: 'started'; runId: string; appId: string; /** show the step check from the start */ watch?: boolean }
+  /** the steps have been checked and the recording begins */
+  | { kind: 'phase'; runId: string; phase: 'record' }
+  /** the step list (of the check, then of the recording), each time a status changes */
   | { kind: 'rehearsal'; runId: string; board: RehearsalBoard }
-  /** a rehearsal is waiting for the person (null: it no longer is) */
+  /** a step is waiting for the person (null: it no longer is) */
   | { kind: 'rehearsal-pause'; runId: string; pause: RehearsalPause | null }
   | { kind: 'stage'; runId: string; stage: string; message: string }
   | { kind: 'log'; runId: string; message: string }

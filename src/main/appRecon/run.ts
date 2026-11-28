@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { Browser, Cookie, Page } from 'puppeteer-core'
 import { type AppMap, type AppPage, type Playbook, type Step, type Take } from '@shared/appRecon'
 import type { LLMProvider, SpeechProvider } from '../providers/types'
-import { asPhone, canShowWindow, enforcePolicy, launch } from './browser'
+import { asPhone, canShowWindow, enforcePolicy, launch, showBrowser } from './browser'
 import { livePage } from './rehearsal/live'
 import { rehearseScript, type RehearsalFix, type RehearsalHooks } from './rehearsal/runner'
 import { attachLocators, captureLocator, type Captured } from './rehearsal/locator'
@@ -126,7 +126,7 @@ export function visionPicker(chat: LLMProvider | null): VisionPick | undefined {
   }
 }
 
-export type Stage = 'explore' | 'plan' | 'script' | 'record' | 'produce'
+export type Stage = 'check' | 'explore' | 'plan' | 'script' | 'record' | 'produce'
 
 export interface RunInput {
   runDir: string
@@ -191,6 +191,28 @@ export interface RunInput {
   replay?: { profileDir: string; hooks: RehearsalHooks; /** the rehearsal's own folder (what the app kept in the browser before it began) */ dir?: string }
   /** the PARI agent: the whole brief is read into a plan, models are chosen with the person (or on autopilot), and every part is checked */
   pari?: PariHooks
+  /** the plan PARI already made for this video (the rehearsal read the brief): it is used as it is, not made or paid for twice */
+  planned?: PlanOutcome | null
+  /** with `replay`: what the rehearsal found and did, so the film is described and checked as if this run had done the steps */
+  rehearsed?: Rehearsed
+  /** this rehearsal is the first half of "Make video": a brief with no steps to try ends it at once (NothingToRehearse) */
+  auto?: boolean
+}
+
+/** what a rehearsal hands to the recording that follows it */
+export interface Rehearsed {
+  /** the steps as they were done */
+  script: StepScript | null
+  outcome: ScriptOutcome | null
+  /** the pages it looked at (a private field seen on one of them is blurred in the film too) */
+  pages: AppPage[]
+}
+
+/** the brief has no steps a rehearsal could try: the video is made directly */
+export class NothingToRehearse extends Error {
+  constructor(readonly planned: PlanOutcome | null) {
+    super('There are no steps to rehearse.')
+  }
 }
 
 export interface RunHooks {
@@ -216,8 +238,12 @@ export interface RunOutput {
   advisory: string[]
   redactionMisses: number
   runDir: string
+  /** the steps to keep for "reuse the steps from the last video", when they are not the same as `plan` */
+  keep?: Plan
   /** a rehearsal: how each step went, and what the person fixed */
   rehearsal?: { board: RehearsalBoard; fixes: RehearsalFix[] }
+  /** a rehearsal: what its recording needs, and the plan PARI made */
+  carry?: Rehearsed & { planned: PlanOutcome | null }
   /** what was taken from the website's own branding, in plain words */
   brandNotes?: string[]
   /** what happened with AI clips and music, in plain words */
@@ -267,8 +293,8 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
   // every address the person gave in "Your app", startUrl first, without repeats (the same page with a trailing slash is one address)
   const starts = [inp.startUrl, ...(inp.startUrls ?? [])].filter((u, i, all) => all.findIndex((x) => sameAddress(x, u)) === i)
   // ------------------------------------------------------------ PARI: plan (before anything is opened, recorded or paid for)
-  let pari: PlanOutcome | null = null
-  if (inp.pari && !inp.reuse) {
+  let pari: PlanOutcome | null = inp.planned ?? null
+  if (inp.pari && !inp.reuse && !pari) {
     hooks.progress('plan', 'Reading your brief')
     try {
       pari = await planStage({ context: inp.context, startUrl: inp.startUrl, startUrls: starts, mode: inp.mode, launch: inp.launch, targetSec: inp.targetSec }, { chat: inp.chat, secrets: inp.vault ? [inp.vault.password, inp.vault.username] : [], say }, inp.pari)
@@ -292,6 +318,8 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
   // (whichever reads more clicks); a brief that names no steps at all is still explored as before
   const script: StepScript | null = inp.reuse || agentPages ? null : parseStepScript(ctxClean) ?? stepsFromProse(ctxClean, fp)
   if (inp.rehearse) {
+    // pages named with nothing to do on them have nothing to try out: the video is made directly
+    if (inp.auto && (agentPages || (!script && !(fp && goalSegments(fp).length)))) throw new NothingToRehearse(pari)
     if (!script && !agentPages && !(fp && goalSegments(fp).length)) throw new Error('There are no steps to rehearse. In “What should the video show?”, write what to do as a numbered list, for example “1. click Reports”.')
     if (!canShowWindow()) throw new Error('Rehearsing needs Edge or Chrome installed, because you watch and help in a browser window. Install one and try again.')
   }
@@ -317,10 +345,18 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
   if (inp.replay && !canShowWindow()) throw new Error('Recording what you rehearsed needs Edge or Chrome installed, because you can help in a browser window. Install one and try again.')
   // a replay is filmed like any recording, in a browser nobody sees (a browser window on the screen gives pictures of the page
   // at the wrong size whenever anything else takes a picture of it); the person helps through a picture, or a window of their own
-  const browser = await launch({ ...device, userDataDir: profile ?? inp.replay?.profileDir ?? join(inp.runDir, 'profile'), headless: inp.signIn !== 'self' && !inp.rehearse, fitToScreen: !!inp.rehearse }).catch((err) => {
+  const browser = await launch({ ...device, userDataDir: profile ?? inp.replay?.profileDir ?? join(inp.runDir, 'profile'), headless: inp.signIn !== 'self' && !inp.rehearse, fitToScreen: !!inp.rehearse, hidden: !!inp.rehearse?.hidden }).catch((err) => {
     if (profile) throw new Error(`The signed-in browser profile could not be opened (${String((err as Error)?.message ?? err).slice(0, 120)}). Close the sign-in window if it is still open, then try again.`)
     throw err
   })
+  // a silent rehearsal's window comes onto the screen when the person has something to do in it
+  const rehearsal: RehearsalHooks | undefined = inp.rehearse?.hidden
+    ? { ...inp.rehearse, pause: (p) => { if (p) void showBrowser(browser).catch(() => undefined); inp.rehearse!.pause(p) } }
+    : inp.rehearse
+  if (inp.rehearse?.hidden) {
+    const ask = hooks.handoff
+    hooks = { ...hooks, handoff: async (info) => { await showBrowser(browser).catch(() => undefined); return ask(info) } }
+  }
   const onAbort = () => void browser.close().catch(() => undefined)
   inp.signal?.addEventListener('abort', onAbort)
   try {
@@ -483,7 +519,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     // plan names goals gets a list made of its pages (scriptFromPlan).
     let goalScript: StepScript | null = inp.reuse || script ? null : fp && goalSegments(fp).length ? scriptFromPlan(fp) : null
     let doneScript = null as StepScript | null
-    let rehearsal: RunOutput['rehearsal']
+    let result: RunOutput['rehearsal']
     /** every control the rehearsal used, as it was just before (the saved path is made of these) */
     const captured: Captured[] = []
     const goals = goalPlanHook({ gate, chat: inp.chat, vision: visionPicker(inp.chat), brief: ctxClean, secrets, known: pages, script: () => doneScript, signal: inp.signal })
@@ -498,15 +534,15 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       beganAt = page.url()
       doneScript = s
       const how = { page, gate, script: s, log: say, signal: inp.signal, vision: visionPicker(inp.chat), planGoal: goals.plan }
-      if (inp.rehearse) {
+      if (rehearsal) {
         const done = await rehearseScript(how, {
-          ...inp.rehearse, live: livePage(page), secrets,
+          ...rehearsal, live: livePage(page), secrets,
           remember: async (selector) => {
             const at = await captureLocator(page, selector)
             if (at) captured.push({ selector, at })
           }
         })
-        rehearsal = { board: done.board, fixes: done.fixes }
+        result = { board: done.board, fixes: done.fixes }
         scriptOut = done.outcome
       } else scriptOut = await performScript(how)
       if (scriptOut.failure) {
@@ -534,6 +570,9 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       return takeOver()
     }
     if (inp.reuse && inp.replay) {
+      // the steps were done in the rehearsal: how they went, and what was seen, is the rehearsal's
+      scriptOut = inp.rehearsed?.outcome ?? null
+      doneScript = inp.rehearsed?.script ?? null
       // a rehearsed path is not checked again first: it was done for real minutes ago, and doing it twice could repeat what
       // it does in the app (an order, a message). A saved control that is gone is dealt with while recording.
       reused = inp.reuse
@@ -555,8 +594,8 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
         }
         await openPage(page, inp.startUrl).catch(() => false)
       }
-      reuseNotes.push('Recorded by repeating the steps that worked in your rehearsal.')
-      hooks.progress('explore', 'Using the steps from your rehearsal')
+      reuseNotes.push('Your steps were checked first, and the video was recorded by repeating what worked.')
+      hooks.progress('explore', 'Using the checked steps')
     } else if (inp.reuse) {
       await pause()
       // the saved steps are run once, fast, to see which still work; only the ones that broke are changed
@@ -618,11 +657,12 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     }
     check()
     // a brief that names pages and no clicks: the rehearsal lists which pages opened
-    if (inp.rehearse && !rehearsal && fp && acted) {
-      rehearsal = { board: pagesBoard(fp, acted), fixes: [] }
-      inp.rehearse.board(rehearsal.board)
+    if (inp.rehearse && !result && fp && acted) {
+      result = { board: pagesBoard(fp, acted), fixes: [] }
+      inp.rehearse.board(result.board)
     }
-    map = buildAppMap(inp.startUrl, pages)
+    // (the rehearsal's pages count too: a private field it saw is blurred in the film)
+    map = buildAppMap(inp.startUrl, [...pages, ...(inp.rehearsed?.pages ?? [])])
     const safeMap = scrubMap(map, { values: secrets, kinds: guardrails.privacyMode ? undefined : ['token', 'card', 'ssn', 'secret'] })
     writeFileSync(join(inp.runDir, 'app-map.json'), JSON.stringify(safeMap, null, 2))
     const cookies = inp.signIn === 'self' ? await ctx.cookies() : []
@@ -653,13 +693,13 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       blockedHosts: gate.blockedHosts(), enforced, advisory, redactionMisses: 0, runDir: inp.runDir, brandNotes: site?.notes ?? []
     }
     if (inp.rehearse) {
-      writeFileSync(join(inp.runDir, 'rehearsal.json'), JSON.stringify(rehearsal ?? null, null, 2))
+      writeFileSync(join(inp.runDir, 'rehearsal.json'), JSON.stringify(result ?? null, null, 2))
       // the whole plan, so "record what you rehearsed" can use it as it is
       writeFileSync(join(inp.runDir, 'plan.json'), JSON.stringify(plan, null, 2))
       // the sign-in carries over to the recording: the profile stays, and cookies that end with the browser are kept with it
       const kept = profile ? 0 : await saveSession(page, join(inp.runDir, 'profile')).catch(() => 0)
       if (kept) say(`Kept the sign-in for the recording (${kept} cookie${kept === 1 ? '' : 's'}).`)
-      return { ...base, rehearsal }
+      return { ...base, rehearsal: result, carry: { planned: pari, script: doneScript, outcome: scriptOut, pages } }
     }
     if (inp.stopAfter === 'explore' || inp.stopAfter === 'plan') return base
     if ((inp.reviewFirst || advisory.length) && hooks.review) {
@@ -684,13 +724,13 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     const clipsPossible = !!inp.media?.tools && !ask.declined
     const clipPlaces: Placement[] = !clipsPossible ? [] : ask.requests.length ? [...new Set(ask.requests.map((r) => r.placement))] : inp.media?.clips && !fp ? ['start'] : []
     const problemAsked = fp ? wantsProblemCard(fp, clipsPossible && ask.requests.some((r) => r.part === 'problem')) : structure.problem
-    const narration = await narrate({ chat: inp.chat, speech, beats: plan.beats, mode: inp.mode, launch: inp.launch, context: fpBeats ? narrationBrief(fpBeats) : ctxClean, audience: script?.audience ?? audienceOf(ctxClean), secrets, targetSec: inp.targetSec, styleDirection: inp.styleDirection, brand: brand || look ? { accent: brand?.accent ?? look?.accent.slice(1), logo: brand?.logo } : undefined, problem: problemAsked, clips: clipPlaces, voiceStyle: fp?.voice.tone, opening: framedAsked.intro, closing: framedAsked.outro, product: inp.launch?.feature.split(/\s+/)[0]?.replace(/['\u2019]s$/i, ''), dir: inp.runDir, say })
+    const narration = await narrate({ chat: inp.chat, speech, beats: plan.beats, mode: inp.mode, launch: inp.launch, context: fpBeats ? narrationBrief(fpBeats) : ctxClean, audience: (script ?? doneScript)?.audience ?? audienceOf(ctxClean), secrets, targetSec: inp.targetSec, styleDirection: inp.styleDirection, brand: brand || look ? { accent: brand?.accent ?? look?.accent.slice(1), logo: brand?.logo } : undefined, problem: problemAsked, clips: clipPlaces, voiceStyle: fp?.voice.tone, opening: framedAsked.intro, closing: framedAsked.outro, product: inp.launch?.feature.split(/\s+/)[0]?.replace(/['\u2019]s$/i, ''), dir: inp.runDir, say })
     // a result the person asked to see stays on screen long enough to be taken in, whatever the narration length
     for (const b of plan.beats) if ((b.kind === 'result' || b.kind === 'detail') && (narration.minSec.get(b.beat) ?? 0) < RESULT_HOLD_SEC) narration.minSec.set(b.beat, RESULT_HOLD_SEC)
     check()
 
     // ------------------------------------------------------------ record
-    hooks.progress('record', inp.signIn === 'saved' ? 'Recording (signing in again, attempt 2 of 2)' : 'Recording')
+    hooks.progress('record', inp.replay ? 'Recording your steps' : inp.signIn === 'saved' ? 'Recording (signing in again, attempt 2 of 2)' : 'Recording')
     // what the scout found to be sensitive (a login name, an email box) is blurred in every frame
     const recRedaction: RedactionConfig = { ...redaction, selectors: map.sensitiveSelectors }
     const rctx = profile || inp.replay ? browser.defaultBrowserContext() : await browser.createBrowserContext()
@@ -993,7 +1033,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     }
     // showing what was asked for (every step, every example) takes the time it takes: a film longer than the length chosen says so
     const asked = inp.targetSec ?? inp.launch?.targetSec
-    const shownGoals = (script ?? goalScript)?.items.filter((i) => i.goal) ?? []
+    const shownGoals = (script ?? goalScript ?? doneScript)?.items.filter((i) => i.goal) ?? []
     if (asked && res.durationSec && res.durationSec > asked * 1.15 && shownGoals.length) {
       const n = Math.max(0, ...shownGoals.map((i) => i.count ?? 0))
       const over = res.durationSec > asked * 1.5

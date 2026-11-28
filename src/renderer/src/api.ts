@@ -279,17 +279,14 @@ declare global {
         onEvent: (cb: (event: FootageEvent) => void) => () => void
       }
       appRec: {
-        state: () => Promise<{ apps: SavedApp[]; runs: RunRecord[]; ai: { available: boolean; reason?: string }; youtube: { ready: boolean; action?: string }; current: { runId: string; appId: string; rehearsal?: { board: RehearsalBoard | null; pause: RehearsalPause | null }; replay?: boolean } | null }>
+        state: () => Promise<{ apps: SavedApp[]; runs: RunRecord[]; ai: { available: boolean; reason?: string }; youtube: { ready: boolean; action?: string }; current: { runId: string; appId: string; rehearsal?: { board: RehearsalBoard | null; pause: RehearsalPause | null; phase: 'check' | 'record'; watch: boolean } } | null }>
         save: (app: AppInput) => Promise<{ ok: true; app: SavedApp } | { ok: false; error: string }>
         remove: (id: string) => Promise<{ ok: boolean; error?: string }>
-        rehearse: (id: string) => Promise<{ ok: true; runId: string } | { ok: false; error: string }>
-        /** make the video by repeating the newest finished rehearsal (temporary button until rehearsal is the default) */
-        replay: (id: string) => Promise<{ ok: true; runId: string } | { ok: false; error: string }>
         rehearsalAnswer: (pauseId: string, answer: RehearsalAnswer) => Promise<boolean>
         /** Point on the picture of a paused recording (0..1 across and down) */
         rehearsalPoint: (pauseId: string, fx: number, fy: number) => Promise<boolean>
         attach: () => Promise<{ ok: true; document: { name: string; text: string } } | { ok: false; error: string; cancelled?: boolean }>
-        start: (id: string, opts?: { reuse?: boolean }) => Promise<{ ok: true; runId: string } | { ok: false; error: string }>
+        start: (id: string, opts?: { reuse?: boolean; watch?: boolean }) => Promise<{ ok: true; runId: string } | { ok: false; error: string }>
         pickStyle: (kind: 'images' | 'video') => Promise<{ ok: true; paths: string[] } | { ok: false; cancelled: true }>
         signInOnce: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>
         takeover: () => Promise<boolean>

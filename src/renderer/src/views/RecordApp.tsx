@@ -13,7 +13,7 @@ import type { AgentMode, CapabilityReport, DecisionRequest, FilmPlan, PariReport
 import { DecisionPanel, PlanPanel, ReportPanel, autopilotLines } from './PariPanels'
 import { ReviseBox, RevisionSummary } from './MarketPanels'
 import { RehearsalPanel } from './RehearsalPanel'
-import type { RehearsalBoard, RehearsalPause } from '@shared/rehearsal'
+import { nextView, resumedView, startView, type RehearsalView } from '@shared/rehearsalView'
 import { brandSourceOf, DEFAULT_CHECKS, DEPTH_LABELS, MAX_EXTRA_URLS, type AppChecks, type BrandSource, type Depth } from '@shared/appRecording'
 
 /**
@@ -87,6 +87,8 @@ const STAGES: Array<{ id: string; label: string }> = [
   { id: 'record', label: 'Recording' },
   { id: 'produce', label: 'Making the video' }
 ]
+/** the same, when the steps are checked first and then recorded */
+const CHECKED_STAGES: Array<{ id: string; label: string }> = [{ id: 'check', label: 'Checking your steps' }, ...STAGES.slice(2)]
 
 interface Live {
   runId: string
@@ -100,10 +102,10 @@ interface Live {
   checks: Record<string, SegmentCheck>
   decide: DecisionRequest[] | null
   report: PariReport | null
-  /** set while (and after) a rehearsal: its step list and the question it is waiting on */
-  rehearsal?: { board: RehearsalBoard | null; pause: RehearsalPause | null }
-  /** the video is being made by repeating a rehearsal: the step list shows beside the usual progress */
-  replay?: boolean
+  /** the step list, the question it is waiting on, and whether it is on screen */
+  rehearsal?: RehearsalView
+  /** the steps were checked first, so the progress shows that stage */
+  checked?: boolean
 }
 
 export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => void }) {
@@ -127,7 +129,11 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
     setRuns(s.runs)
     setAi(s.ai)
     setYoutube(s.youtube ?? { ready: true })
-    if (s.current) setLive((l) => l ?? { runId: s.current!.runId, stage: 'explore', message: 'Running…', logs: [], handoff: null, review: null, result: null, plan: null, checks: {}, decide: null, report: null, ...(s.current!.rehearsal ? { rehearsal: s.current!.rehearsal } : {}), ...(s.current!.replay ? { replay: true } : {}) })
+    if (s.current) {
+      const r = s.current.rehearsal
+      // (a screen opened in the middle of a run: the step list is shown when it was asked for, or is waiting)
+      setLive((l) => l ?? { ...freshLive(s.current!.runId, 'Running…'), ...(r ? { rehearsal: resumedView(r), checked: true } : {}) })
+    }
     return s
   }, [])
 
@@ -142,10 +148,9 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
         if (e.auto) return setLive((l) => (l && l.runId === e.runId ? { ...l, logs: [...l.logs.slice(-40), ...autopilotLines(e.requests)] } : l))
         return setLive((l) => (l && l.runId === e.runId ? { ...l, decide: e.requests } : l))
       }
-      if (e.kind === 'started') setLive({ runId: e.runId, stage: 'explore', message: 'Starting…', logs: [], handoff: null, review: null, result: null, plan: null, checks: {}, decide: null, report: null, ...(e.rehearsal ? { rehearsal: { board: null, pause: null } } : {}), ...(e.replay ? { replay: true } : {}) })
-      else if (e.kind === 'rehearsal') setLive((l) => (l && l.runId === e.runId ? { ...l, rehearsal: { pause: l.rehearsal?.pause ?? null, board: e.board } } : l))
-      else if (e.kind === 'rehearsal-pause') setLive((l) => (l && l.runId === e.runId ? { ...l, rehearsal: { board: l.rehearsal?.board ?? null, pause: e.pause } } : l))
-      else if (e.kind === 'stage') setLive((l) => (l && l.runId === e.runId ? { ...l, stage: e.stage, message: e.message } : l))
+      if (e.kind === 'started') setLive({ ...freshLive(e.runId, 'Starting…'), rehearsal: startView(!!e.watch) })
+      else if (e.kind === 'rehearsal' || e.kind === 'rehearsal-pause' || e.kind === 'phase') setLive((l) => (l && l.runId === e.runId && l.rehearsal ? { ...l, rehearsal: nextView(l.rehearsal, e) } : l))
+      else if (e.kind === 'stage') setLive((l) => (l && l.runId === e.runId ? { ...l, stage: e.stage, message: e.message, ...(e.stage === 'check' ? { checked: true } : {}) } : l))
       else if (e.kind === 'log') setLive((l) => (l && l.runId === e.runId ? { ...l, logs: [...l.logs.slice(-40), e.message.trim()] } : l))
       else if (e.kind === 'handoff') setLive((l) => (l && l.runId === e.runId ? { ...l, handoff: e.message } : l))
       else if (e.kind === 'review') setLive((l) => (l && l.runId === e.runId ? { ...l, review: { beats: e.beats, advisory: e.advisory, notes: e.notes } } : l))
@@ -217,6 +222,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
   }
 
   const [reuse, setReuse] = useState(false)
+  const [watch, setWatch] = useState(false)
   const pickStyle = async (kind: 'images' | 'video') => {
     const r = await api.appRec.pickStyle(kind)
     if (!r.ok) return
@@ -228,25 +234,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
     const app = await save()
     if (!app) return
     setLive(null)
-    const r = await api.appRec.start(app.id, { reuse: reuse && !!app.hasPlan })
-    if (!r.ok) setError(r.error)
-  }
-
-  /** tries the steps for real in a browser window, without making a video */
-  const rehearse = async () => {
-    const app = await save()
-    if (!app) return
-    setLive(null)
-    const r = await api.appRec.rehearse(app.id)
-    if (!r.ok) setError(r.error)
-  }
-
-  /** makes the video by repeating the newest finished rehearsal (temporary: Phase 3 makes this what "Make my video" does) */
-  const replay = async () => {
-    const app = await save()
-    if (!app) return
-    setLive(null)
-    const r = await api.appRec.replay(app.id)
+    const r = await api.appRec.start(app.id, { reuse: reuse && !!app.hasPlan, watch })
     if (!r.ok) setError(r.error)
   }
 
@@ -256,8 +244,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
     else if (!r.cancelled) setError(r.error)
   }
 
-  const myRuns = runs.filter((r) => r.appId === form.id && r.kind !== 'rehearsal')
-  const hasRehearsal = runs.some((r) => r.appId === form.id && r.kind === 'rehearsal' && r.status === 'done')
+  const myRuns = runs.filter((r) => r.appId === form.id)
 
   return (
     <div className="page-bg h-full overflow-y-auto">
@@ -552,14 +539,9 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
           <button onClick={make} disabled={running || saving || !form.url.trim()} className="btn-primary !px-7 !py-3">
             🎥 Make my video
           </button>
-          <button onClick={rehearse} disabled={running || saving || !form.url.trim()} title="Tries your steps for real in a browser window, so you can fix the ones that fail. No video is made." className="btn-ghost !py-3">
-            🎭 Rehearse
-          </button>
-          {hasRehearsal && (
-            <button onClick={replay} disabled={running || saving || !form.url.trim()} title="Makes the video by doing exactly what worked in your last rehearsal, signed in the same way. If something is not where it was, you can help in the browser window." className="btn-ghost !py-3">
-              🎬 Record what I rehearsed
-            </button>
-          )}
+          <label className="flex items-center gap-2 text-sm" title="Your steps are tried out first. Tick this to see that happen in a browser window. Without it, you are only asked for help when a step does not work.">
+            <input type="checkbox" checked={watch} disabled={running || (reuse && !!apps.find((a) => a.id === form.id)?.hasPlan)} onChange={(e) => setWatch(e.target.checked)} /> Watch rehearsal
+          </label>
           <button onClick={save} disabled={running || saving || !form.url.trim()} className="btn-ghost !py-3">
             💾 Save app
           </button>
@@ -580,8 +562,8 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
           )}
         </div>
 
-        {live?.rehearsal && !(live.replay && live.result) && <RehearsalPanel replay={live.replay} live={{ ...live, rehearsal: live.rehearsal }} onClose={() => setLive(null)} onHandoffDone={() => setLive((l) => (l ? { ...l, handoff: null } : l))} />}
-        {live && (!live.rehearsal || live.replay) && <RunPanel live={live} onRevise={revise} onClose={() => setLive(null)} onReviewAnswered={() => setLive((l) => (l ? { ...l, review: null } : l))} onDecided={() => setLive((l) => (l ? { ...l, decide: null } : l))} onHandoffDone={() => setLive((l) => (l ? { ...l, handoff: null } : l))} />}
+        {live && <RunPanel live={live} onRevise={revise} onClose={() => setLive(null)} onReviewAnswered={() => setLive((l) => (l ? { ...l, review: null } : l))} onDecided={() => setLive((l) => (l ? { ...l, decide: null } : l))} onHandoffDone={() => setLive((l) => (l ? { ...l, handoff: null } : l))} />}
+        {live?.rehearsal?.open && !live.result && <RehearsalPanel rehearsal={live.rehearsal} />}
 
         {myRuns.length > 0 && (
           <div className="mt-8">
@@ -656,6 +638,8 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
   )
 }
 
+const freshLive = (runId: string, message: string): Live => ({ runId, stage: 'explore', message, logs: [], handoff: null, review: null, result: null, plan: null, checks: {}, decide: null, report: null })
+
 /** the small picture at the top of an earlier recording's card; press it to play the video */
 function RunPreview({ run }: { run: RunRecord }) {
   const [src, setSrc] = useState<string | null>(null)
@@ -707,21 +691,22 @@ const reviseHint = (editable?: boolean): string =>
     : 'This video was made before changes could be kept with it, so the app is recorded again with your change added. Your earlier video is kept.'
 
 function RunPanel({ live, onRevise, onClose, onReviewAnswered, onDecided, onHandoffDone }: { live: Live; onRevise: (runId: string, request: string) => Promise<boolean>; onClose: () => void; onReviewAnswered: () => void; onDecided: () => void; onHandoffDone: () => void }) {
-  const idx = STAGES.findIndex((s) => s.id === live.stage)
+  const stages = live.checked ? CHECKED_STAGES : STAGES
+  const idx = stages.findIndex((s) => s.id === live.stage)
   const done = live.result
   return (
     <section className="card slide-up mt-6 p-5" aria-label="Recording progress">
       <div className="flex items-center gap-3">
         <div className="text-base font-black">{done ? (done.status === 'done' ? (done.partial ? '◐ Your video is ready, with some steps left out' : '✅ Your video is ready') : done.status === 'cancelled' ? '⏹️ Stopped' : '⚠️ It did not finish') : '🤖 The app is driving a browser'}</div>
         <div className="flex-1" />
-        {!done && live.stage === 'explore' && !live.handoff && <TakeOver />}
+        {!done && (live.stage === 'explore' || live.stage === 'check') && !live.handoff && <TakeOver />}
         {!done && <button onClick={() => api.appRec.cancel()} className="btn-ghost !px-3 !py-1 !text-xs">⏹ Stop</button>}
         {done && <button onClick={onClose} className="btn-ghost !px-3 !py-1 !text-xs">Close</button>}
       </div>
 
       {!done && (
         <ol className="mt-3 space-y-1.5">
-          {STAGES.map((s, i) => (
+          {stages.map((s, i) => (
             <li key={s.id} className={`flex items-center gap-2 text-sm ${i < idx ? 'text-ink/50' : i === idx ? 'font-bold' : 'text-ink/35'}`}>
               <span>{i < idx ? '✔' : i === idx ? '⏳' : '○'}</span>
               {s.label}
@@ -764,6 +749,12 @@ function RunPanel({ live, onRevise, onClose, onReviewAnswered, onDecided, onHand
             <button onClick={() => api.appRec.reveal(done.id)} className="btn-ghost !py-2 !text-sm">📂 Show in folder</button>
           </div>
           {done.partial && <div className="mt-3 rounded-xl bg-sunny-soft px-3 py-2 text-sm font-semibold text-ink">◐ Partly done: {done.partial.reason} The video carries on without them and does not claim them; the notes below say which steps were left out.</div>}
+          {!!done.rehearsal?.report.length && (
+            <div className="mt-2 rounded-xl bg-sunny-soft px-3 py-2 text-xs text-ink" aria-label="Step report">
+              <div className="font-bold">About your steps</div>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4">{done.rehearsal.report.map((n, i) => <li key={i}>{n}</li>)}</ul>
+            </div>
+          )}
           {done.notes.length > 0 && <div className="mt-3 text-xs text-ink/55">{done.notes.join(' · ')}</div>}
           {!!done.advisory?.length && <div className="mt-2 text-xs text-ink/55">Not enforced automatically: {done.advisory.join(' | ')}</div>}
           {!!done.blockedHosts?.length && <div className="mt-2 text-xs text-ink/55">The app also tried to reach: {done.blockedHosts.map((h) => `${h.host} (${h.count}×)`).join(', ')}. Untick “Stay on this app's sites” to allow other hosts.</div>}

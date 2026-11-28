@@ -74,6 +74,8 @@ export interface LaunchOptions {
   headless?: boolean
   /** a visible window is shrunk as a whole until the page fits on the screen (a person has to see and click all of it) */
   fitToScreen?: boolean
+  /** a visible window that starts off the screen, where it still draws; showBrowser() brings it in when the person is needed */
+  hidden?: boolean
   /** show pages as a phone does: mobile layout, touch, and a phone's user agent (tall films) */
   mobile?: boolean
   /** more command-line switches for the browser (tests map host names to a local server with them) */
@@ -118,7 +120,12 @@ export async function launch(opts: LaunchOptions): Promise<Browser> {
   if (wantsWindow && !canShowWindow(executablePath)) throw new Error("“I’ll sign in myself” needs Edge or Chrome installed, because it opens a window for you. Install one, or save a login instead.")
   const width = opts.width ?? FILM.width
   const height = opts.height ?? FILM.height
-  const args = ['--hide-scrollbars', '--force-color-profile=srgb', '--font-render-hinting=none', '--no-first-run', '--disable-extensions', '--lang=en-US', '--disable-features=Translate,MediaRouter']
+  const hidden = wantsWindow && !!opts.hidden
+  // (Chrome reads only the last --disable-features, so the one a hidden window needs goes in the same list)
+  const off = ['Translate', 'MediaRouter', ...(hidden ? ['CalculateNativeWinOcclusion'] : [])]
+  const args = ['--hide-scrollbars', '--force-color-profile=srgb', '--font-render-hinting=none', '--no-first-run', '--disable-extensions', '--lang=en-US', `--disable-features=${off.join(',')}`]
+  // a window nobody can see must still be drawn, or pictures of it never come
+  if (hidden) args.push('--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling')
   let area = wantsWindow ? workArea() : undefined
   if (wantsWindow && opts.fitToScreen && area) {
     const k = Math.min(1, area.width / (width + CHROME_GUESS.w), area.height / (height + CHROME_GUESS.h))
@@ -128,7 +135,7 @@ export async function launch(opts: LaunchOptions): Promise<Browser> {
       area = { x: Math.round(area.x / k), y: Math.round(area.y / k), width: Math.floor(area.width / k), height: Math.floor(area.height / k) }
     }
   }
-  if (wantsWindow) args.push(...windowArgs(width, height, area))
+  if (wantsWindow) args.push(...(hidden ? offScreenArgs(width, height, area) : windowArgs(width, height, area)))
   if (opts.extraArgs?.length) args.push(...opts.extraArgs)
   const browser = await puppeteer.launch({
     executablePath,
@@ -139,8 +146,28 @@ export async function launch(opts: LaunchOptions): Promise<Browser> {
     args
   })
   if (opts.mobile) phoneAgents.set(browser, phoneAgent(await browser.userAgent()))
-  if (wantsWindow) await fitWindow(browser, width, height, area)
+  if (hidden) waiting.set(browser, { width, height, area })
+  else if (wantsWindow) await fitWindow(browser, width, height, area)
   return browser
+}
+
+/** where a window waits while nobody needs to see it */
+export const OFF_SCREEN = -32000
+/** the hidden windows, and how to fit each one on the screen when it is shown */
+const waiting = new WeakMap<Browser, { width: number; height: number; area?: { x: number; y: number; width: number; height: number } }>()
+
+function offScreenArgs(width: number, height: number, area = workArea()): string[] {
+  const b = windowBounds(width, height, CHROME_GUESS, area)
+  return [`--window-position=${OFF_SCREEN},${OFF_SCREEN}`, `--window-size=${b.width},${b.height}`]
+}
+
+/** brings a hidden window onto the screen, in front (nothing to do for a window that is shown already) */
+export async function showBrowser(browser: Browser): Promise<void> {
+  const w = waiting.get(browser)
+  if (!w) return
+  waiting.delete(browser)
+  await fitWindow(browser, w.width, w.height, w.area)
+  await (await browser.pages().catch(() => []))[0]?.bringToFront().catch(() => undefined)
 }
 
 /** how much bigger than the page a browser window is (title bar, toolbars, borders) */
