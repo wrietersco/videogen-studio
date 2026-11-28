@@ -154,10 +154,15 @@ export class FrameRecorder {
       // the clip's scale is what makes the picture full size (the page's own pixel density is not applied to it)
       // a window shrunk to fit the screen (a replay the person can watch) draws every picture smaller by its shrink factor:
       // one small picture measures that factor, and the pictures are asked for that much bigger
-      const probe = await client.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 100, height: 100, scale: 1 } }).catch(() => null)
-      const drawn = probe ? Buffer.from(probe.data, 'base64').readUInt32BE(16) / 100 : 1
-      const shrink = drawn > 0.2 && drawn < 0.99 ? drawn : 1
-      const clip = { x: 0, y: 0, width: vp.width, height: vp.height, scale: width / vp.width / shrink }
+      // (a thin strip the width of the page, asked again until it comes back exactly as wide as the film)
+      let scale = width / vp.width
+      for (let k = 0; k < 4; k++) {
+        const probe = await client.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: vp.width, height: 4, scale } }).catch(() => null)
+        const got = probe ? Buffer.from(probe.data, 'base64').readUInt32BE(16) : width
+        if (got === width || got < width * 0.2) break
+        scale *= width / got
+      }
+      const clip = { x: 0, y: 0, width: vp.width, height: vp.height, scale }
       this.rolling = true
       // three pictures in flight at once keep the frame rate up while each one is being encoded
       const worker = async () => {
