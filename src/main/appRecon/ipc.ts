@@ -190,7 +190,7 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
   })
 
   /** the newest finished rehearsal of an app: its saved path and the browser profile it signed in with (null: none) */
-  function rehearsedPath(appId: string): { plan: Plan; profileDir: string } | null {
+  function rehearsedPath(appId: string): { plan: Plan; profileDir: string; dir: string } | null {
     const last = d.store
       .runs()
       .filter((r) => r.appId === appId && r.kind === 'rehearsal' && r.status === 'done')
@@ -200,7 +200,7 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
     try {
       const plan = JSON.parse(readFileSync(join(dir, 'plan.json'), 'utf8')) as Plan
       if (!Playbook.safeParse(plan.playbook).success || !Array.isArray(plan.beats)) return null
-      return { plan: { ...plan, notes: Array.isArray(plan.notes) ? plan.notes : [] }, profileDir: join(dir, 'profile') }
+      return { plan: { ...plan, notes: Array.isArray(plan.notes) ? plan.notes : [] }, profileDir: join(dir, 'profile'), dir }
     } catch {
       return null
     }
@@ -334,7 +334,7 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
       platform: o.platform ?? app.platform,
       reviewFirst: rehearse ? false : app.reviewFirst,
       rehearse: rehearse ? rehearsalHooks : undefined,
-      ...(replay && rehearsalHooks ? { replay: { profileDir: app.signIn === 'profile' ? d.store.profileDir(id) : replay.profileDir, hooks: rehearsalHooks } } : {}),
+      ...(replay && rehearsalHooks ? { replay: { profileDir: app.signIn === 'profile' ? d.store.profileDir(id) : replay.profileDir, hooks: rehearsalHooks, dir: replay.dir } } : {}),
       brand: brandSourceOf(app.brandSource, !!app.brandId) === 'kit' && app.brandId ? (d.brand?.(app.brandId) ?? undefined) : undefined,
       siteBrand: brandSourceOf(app.brandSource, !!app.brandId) === 'site',
       signal: abort.signal,

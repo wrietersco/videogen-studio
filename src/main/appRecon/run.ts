@@ -8,7 +8,7 @@ import { livePage } from './rehearsal/live'
 import { rehearseScript, type RehearsalFix, type RehearsalHooks } from './rehearsal/runner'
 import { attachLocators, captureLocator, type Captured } from './rehearsal/locator'
 import { replayControl, withoutSignIn, type ReplayControl } from './rehearsal/replay'
-import { loadSession, saveSession } from './rehearsal/session'
+import { loadSession, loadStartState, saveSession, saveStartState } from './rehearsal/session'
 import type { RehearsalBoard } from '../../shared/rehearsal'
 import { followPopups } from './popups'
 import { scrubMap, scrubText } from './detect'
@@ -188,7 +188,7 @@ export interface RunInput {
    * Record a rehearsed path (`reuse` holds it): nothing is decided again unless a saved control is gone. The browser opens
    * on the rehearsal's own profile (so its sign-in carries over), in a window, so the person can help when a step is stuck.
    */
-  replay?: { profileDir: string; hooks: RehearsalHooks }
+  replay?: { profileDir: string; hooks: RehearsalHooks; /** the rehearsal's own folder (what the app kept in the browser before it began) */ dir?: string }
   /** the PARI agent: the whole brief is read into a plan, models are chosen with the person (or on autopilot), and every part is checked */
   pari?: PariHooks
 }
@@ -487,7 +487,14 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     /** every control the rehearsal used, as it was just before (the saved path is made of these) */
     const captured: Captured[] = []
     const goals = goalPlanHook({ gate, chat: inp.chat, vision: visionPicker(inp.chat), brief: ctxClean, secrets, known: pages, script: () => doneScript, signal: inp.signal })
+    let startKept = false
     const runSteps = async (s: StepScript): Promise<void> => {
+      // what the app keeps in the browser before any step is done: the recording starts from it again
+      if (inp.rehearse && !startKept) {
+        startKept = true
+        const n = await saveStartState(page, inp.runDir).catch(() => 0)
+        if (n) say(`Kept what the app had saved in the browser before the steps (${n} entr${n === 1 ? 'y' : 'ies'}), so the recording starts the same way.`)
+      }
       beganAt = page.url()
       doneScript = s
       const how = { page, gate, script: s, log: say, signal: inp.signal, vision: visionPicker(inp.chat), planGoal: goals.plan }
@@ -530,6 +537,12 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       // a rehearsed path is not checked again first: it was done for real minutes ago, and doing it twice could repeat what
       // it does in the app (an order, a message). A saved control that is gone is dealt with while recording.
       reused = inp.reuse
+      // the rehearsal did the steps for real: what the app kept in the browser goes back to how it was before them
+      const restored = inp.replay.dir ? await loadStartState(page, inp.replay.dir).catch(() => -1) : -1
+      if (restored >= 0) {
+        say(`Put back what the app had saved in the browser before the rehearsal (${restored} entr${restored === 1 ? 'y' : 'ies'}).`)
+        reuseNotes.push('What the app keeps in the browser was put back to how it was before the rehearsal, so the video starts the same way. Changes the rehearsal made on the app\u2019s own server stay.')
+      }
       // still signed in from the rehearsal: the film does not sign in again
       const pw = inp.reuse.playbook.steps.find((st) => st.kind === 'type' && /\{\{secret:password\}\}/.test(st.text ?? ''))
       const form = inp.reuse.playbook.steps.find((st) => st.kind === 'goto' && st.focus === 'form' && st.url)

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Browser, Page } from 'puppeteer-core'
@@ -11,6 +12,7 @@ import { manualSteps } from '../src/main/appRecon/rehearsal/manual'
 import { livePage, type ManualAct } from '../src/main/appRecon/rehearsal/live'
 import { controlAt, replayBoard, replayControl, withoutSignIn } from '../src/main/appRecon/rehearsal/replay'
 import { Pauser } from '../src/main/appRecon/rehearsal/pauser'
+import { loadStartState, saveStartState } from '../src/main/appRecon/rehearsal/session'
 import type { RehearsalPause } from '../src/shared/rehearsal'
 import type { Locator, Playbook, Step } from '../src/shared/appRecon'
 
@@ -356,5 +358,46 @@ describe.skipIf(!findChrome())('a recording paused on a stale step (the person h
     })
     const sel = await controlAt(page, { fx: 610 / 900, fy: 510 / 600 })
     expect(sel).toMatch(/>>> #deep$/)
+  })
+})
+
+describe.skipIf(!findChrome())('the start the recording repeats (what the app kept in the browser)', () => {
+  let browser: Browser
+  let page: Page
+  let server: Server
+  let url = ''
+  const dir = mkdtempSync(join(tmpdir(), 'vg-replay-state-'))
+  const box = { lock: (t: string) => Buffer.from(t.split('').reverse().join('')), unlock: (b: Buffer) => b.toString().split('').reverse().join('') }
+  beforeAll(async () => {
+    server = createServer((_q, r) => { r.setHeader('content-type', 'text/html'); r.end('<!doctype html><title>board</title><p>board</p>') })
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', () => ok()))
+    url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`
+    browser = await launch({ width: 900, height: 600, scale: 1, userDataDir: join(dir, 'profile') })
+    page = await browser.newPage()
+    await page.goto(url)
+  }, 60000)
+  afterAll(async () => {
+    await browser?.close()
+    server?.close()
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 })
+  })
+
+  it('keeps the board as it was before the rehearsal moved a card, and puts it back for the recording', async () => {
+    await page.evaluate(() => { localStorage.clear(); localStorage.setItem('board', '{"done":[]}'); localStorage.setItem('token', 't1') })
+    expect(await saveStartState(page, dir, box)).toBe(2)
+    expect(readFileSync(join(dir, 'vg-start-state.bin'), 'utf8')).not.toContain('"token"')
+    // the rehearsal moves the card
+    await page.evaluate(() => { localStorage.setItem('board', '{"done":["Fix login redirect"]}'); localStorage.setItem('extra', 'x') })
+    expect(await loadStartState(page, dir, box)).toBe(2)
+    expect(await page.evaluate(() => [localStorage.getItem('board'), localStorage.getItem('token'), localStorage.getItem('extra')])).toEqual(['{"done":[]}', 't1', null])
+  })
+
+  it('keeps nothing when the computer cannot lock it, and puts nothing back on another site', async () => {
+    const other = mkdtempSync(join(tmpdir(), 'vg-replay-state2-'))
+    expect(await saveStartState(page, other, null)).toBe(0)
+    expect(await loadStartState(page, other, box)).toBe(-1)
+    await page.goto('about:blank')
+    expect(await loadStartState(page, dir, box)).toBe(-1)
+    rmSync(other, { recursive: true, force: true })
   })
 })

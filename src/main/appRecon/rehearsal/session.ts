@@ -49,6 +49,42 @@ export async function saveSession(page: Page, profileDir: string, box: Locked | 
   }
 }
 
+const START = 'vg-start-state.bin'
+
+/**
+ * What the app kept in the browser (localStorage) just before the rehearsal's first step. The rehearsal does the steps for
+ * real, so an app that keeps its data in the browser (a board, a cart) has them done already afterwards: the recording puts
+ * this back first, so it starts from where the rehearsal started. Answers how many entries were kept.
+ */
+export async function saveStartState(page: Page, dir: string, box: Locked | null = lockbox()): Promise<number> {
+  if (!box || !existsSync(dir)) return 0
+  const state = await page.evaluate(() => ({ origin: location.origin, items: Object.fromEntries(Object.entries(localStorage)) })).catch(() => null)
+  if (!state || !/^https?:/.test(state.origin)) return 0
+  writeFileSync(join(dir, START), box.lock(JSON.stringify(state)))
+  return Object.keys(state.items).length
+}
+
+/** puts that back on the page (which must be on the same site); answers how many entries, or -1 when there was nothing to put back */
+export async function loadStartState(page: Page, dir: string, box: Locked | null = lockbox()): Promise<number> {
+  const file = join(dir, START)
+  if (!box || !existsSync(file)) return -1
+  let state: { origin: string; items: Record<string, string> }
+  try {
+    state = JSON.parse(box.unlock(readFileSync(file)))
+  } catch {
+    return -1
+  }
+  const done = await page
+    .evaluate((s: { origin: string; items: Record<string, string> }) => {
+      if (location.origin !== s.origin) return -1
+      localStorage.clear()
+      for (const [k, v] of Object.entries(s.items)) localStorage.setItem(k, v)
+      return Object.keys(s.items).length
+    }, state)
+    .catch(() => -1)
+  return done
+}
+
 /** puts the kept cookies back into the browser the recording uses; answers how many */
 export async function loadSession(page: Page, profileDir: string, box: Locked | null = lockbox()): Promise<number> {
   const file = join(profileDir, FILE)
