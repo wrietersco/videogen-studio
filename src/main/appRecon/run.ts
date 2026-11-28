@@ -477,8 +477,8 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
         { vault: { username: vault.username, password: vault.password }, gate, redaction, pace: 0, log: say }
       )
 
-    // (a film that shows signing in signs in once, on camera, not here as well)
-    if (L.detected && useVault && !filmSignIn && L.usernameSelector && L.passwordSelector && L.submitSelector) {
+    // (a recording never signs in here: it is still signed in from the check, or its saved steps sign in on camera)
+    if (L.detected && useVault && !inp.replay && L.usernameSelector && L.passwordSelector && L.submitSelector) {
       hooks.progress('explore', 'Signing in (attempt 1 of 2)')
       const r = await signIn()
       if (!r.ok) throw new Error(`Signing in did not work (${r.failure}). Check the username and password, or choose "I'll sign in myself".`)
@@ -631,9 +631,15 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       const form = inp.reuse.playbook.steps.find((st) => st.kind === 'goto' && st.focus === 'form' && st.url)
       if (pw?.selector && !filmSignIn) {
         if (form?.url) await openPage(page, form.url).catch(() => false)
-        const stillAsks = await page.$(pw.selector).then((h) => !!h).catch(() => false)
+        let stillAsks = await page.$(pw.selector).then((h) => !!h).catch(() => false)
+        // many apps show their sign-in page to anyone: the page the steps begin on (opened right after signing in) tells
+        const steps = inp.reuse.playbook.steps
+        const after = steps.slice(steps.findIndex((st) => st.intent === 'login-submit') + 1).find((st) => st.kind === 'goto' && st.url && st.beat === pw.beat)
+        if (stillAsks && after?.url) stillAsks = !(await openPage(page, after.url).catch(() => false)) || (await page.$(pw.selector).then((h) => !!h).catch(() => true))
         if (!stillAsks) {
           reused = withoutSignIn(reused)
+          // (the film opens where the steps begin, not on the sign-in page)
+          if (after?.url) reused = { ...reused, playbook: { ...reused.playbook, startUrl: after.url } }
           reuseNotes.push('You were still signed in from the check of your steps, so the video does not show signing in.')
         }
         await openPage(page, inp.startUrl).catch(() => false)
