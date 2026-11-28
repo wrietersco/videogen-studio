@@ -305,6 +305,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     writeFileSync(join(inp.runDir, 'film-plan.json'), JSON.stringify(pari, null, 2))
     check()
   }
+  if (inp.planned) writeFileSync(join(inp.runDir, 'film-plan.json'), JSON.stringify(inp.planned, null, 2))
   const fp = pari?.plan ?? null
   // words the person ordered at the very start / end ("Start the intro with a question: ...") are the title / closing scene's narration, not a beat over a page
   const framedAsked = fp && inp.mode === 'launch' && inp.launch ? framedWords(fp) : {}
@@ -342,7 +343,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
   // a signed-in profile is the person's own: the film is recorded in it (not in a throwaway one), so a Google or Firebase sign-in is already there
   const profile = inp.signIn === 'profile' && inp.profileDir ? inp.profileDir : null
   const watched = !!inp.rehearse || !!inp.replay
-  if (inp.replay && !canShowWindow()) throw new Error('Recording what you rehearsed needs Edge or Chrome installed, because you can help in a browser window. Install one and try again.')
+  if (inp.replay && !canShowWindow()) throw new Error('Recording your checked steps needs Edge or Chrome installed, because you can help in a browser window. Install one and try again.')
   // a replay is filmed like any recording, in a browser nobody sees (a browser window on the screen gives pictures of the page
   // at the wrong size whenever anything else takes a picture of it); the person helps through a picture, or a window of their own
   const browser = await launch({ ...device, userDataDir: profile ?? inp.replay?.profileDir ?? join(inp.runDir, 'profile'), headless: inp.signIn !== 'self' && !inp.rehearse, fitToScreen: !!inp.rehearse, hidden: !!inp.rehearse?.hidden }).catch((err) => {
