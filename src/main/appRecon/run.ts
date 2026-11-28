@@ -315,7 +315,9 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
   const profile = inp.signIn === 'profile' && inp.profileDir ? inp.profileDir : null
   const watched = !!inp.rehearse || !!inp.replay
   if (inp.replay && !canShowWindow()) throw new Error('Recording what you rehearsed needs Edge or Chrome installed, because you can help in a browser window. Install one and try again.')
-  const browser = await launch({ ...device, userDataDir: profile ?? inp.replay?.profileDir ?? join(inp.runDir, 'profile'), headless: inp.signIn !== 'self' && !watched, fitToScreen: watched }).catch((err) => {
+  // (a replay's window is NOT shrunk to fit the screen like a rehearsal's: a shrunk window draws some pictures of the film
+  // smaller, at random; at its true size it is what "I'll sign in myself" has always filmed in)
+  const browser = await launch({ ...device, userDataDir: profile ?? inp.replay?.profileDir ?? join(inp.runDir, 'profile'), headless: inp.signIn !== 'self' && !watched, fitToScreen: !!inp.rehearse }).catch((err) => {
     if (profile) throw new Error(`The signed-in browser profile could not be opened (${String((err as Error)?.message ?? err).slice(0, 120)}). Close the sign-in window if it is still open, then try again.`)
     throw err
   })
@@ -687,8 +689,8 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     if (!(await openPage(rpage, plan.playbook.startUrl, 30000))) throw new Error(BROWSER_CHECK)
     await new Promise((r) => setTimeout(r, 400))
     const rec = new FrameRecorder(rpage, join(inp.runDir, 'frames'))
-    // a replay is filmed in a window shrunk to fit the screen: its screencast pictures would be smaller than the film, so the
-    // pictures are taken at the film's own size instead
+    // a replay is filmed in a window the person can see, whose screencast pictures are the window's size, not the film's:
+    // the pictures are taken at the film's own size instead
     await rec.start(Math.round(screen.width * screen.scale), Math.round(screen.height * screen.scale), { sharp: screen.mobile || !!inp.replay })
     let replay: ReplayControl | null = null
     if (inp.replay) {
