@@ -5,7 +5,8 @@ import { type AppMap, type AppPage, type Playbook, type Step, type Take } from '
 import type { LLMProvider, SpeechProvider } from '../providers/types'
 import { asPhone, canShowWindow, enforcePolicy, launch, showBrowser } from './browser'
 import { livePage } from './rehearsal/live'
-import { rehearseScript, type RehearsalFix, type RehearsalHooks } from './rehearsal/runner'
+import { rehearseScript, type RehearsalFix, type RehearsalHooks, type Resume } from './rehearsal/runner'
+import { PATH_FILE, writeSavedPath } from './rehearsal/savedPath'
 import { attachLocators, captureLocator, type Captured } from './rehearsal/locator'
 import { replayControl, withoutSignIn, type ReplayControl } from './rehearsal/replay'
 import { loadSession, loadStartState, restoreSnapshot, saveSession, saveStartState, takeSnapshot, type Snapshot } from './rehearsal/session'
@@ -199,6 +200,8 @@ export interface RunInput {
   rehearsed?: Rehearsed
   /** this rehearsal is the first half of "Make video": a brief with no steps to try ends it at once (NothingToRehearse) */
   auto?: boolean
+  /** "Open in rehearsal": the steps of an earlier video's check, repeated up to one of them, where it waits for the person */
+  resume?: Resume & { script: StepScript }
 }
 
 /** what a rehearsal hands to the recording that follows it */
@@ -246,6 +249,8 @@ export interface RunOutput {
   rehearsal?: { board: RehearsalBoard; fixes: RehearsalFix[] }
   /** a rehearsal: what its recording needs, and the plan PARI made */
   carry?: Rehearsed & { planned: PlanOutcome | null }
+  /** the person's steps that could not be done while filming, by the number written in front of them */
+  filmSkips?: Array<{ n: number; why: string }>
   /** what was taken from the website's own branding, in plain words */
   brandNotes?: string[]
   /** what happened with AI clips and music, in plain words */
@@ -316,10 +321,10 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
 
   const ctxClean = withoutProductionSentences(inp.context)
   // a numbered list of steps is a script: it is performed exactly, and nothing else is opened
-  const agentPages = !!fp && !inp.reuse && agentFilmsPages(fp)
+  const agentPages = !!fp && !inp.reuse && !inp.resume && agentFilmsPages(fp)
   // no numbered list: the sentences of a prose brief, or the actions the AI plan wrote for its "script" page, are the steps
   // (whichever reads more clicks); a brief that names no steps at all is still explored as before
-  const script: StepScript | null = inp.reuse || agentPages ? null : parseStepScript(ctxClean) ?? stepsFromProse(ctxClean, fp)
+  const script: StepScript | null = inp.reuse || agentPages ? null : (inp.resume?.script ?? parseStepScript(ctxClean) ?? stepsFromProse(ctxClean, fp))
   if (inp.rehearse) {
     // pages named with nothing to do on them have nothing to try out: the video is made directly
     if (inp.auto && (agentPages || (!script && !(fp && goalSegments(fp).length)))) throw new NothingToRehearse(pari)
@@ -533,6 +538,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     const goals = goalPlanHook({ gate, chat: inp.chat, vision: visionPicker(inp.chat), brief: ctxClean, secrets, known: pages, script: () => doneScript, signal: inp.signal })
     let startKept = false
     let startAs = null as Snapshot | null
+    let saved = null as Parameters<typeof writeSavedPath>[1] | null
     /** the step engine decides a saved step again from its words (with a model looking at the screen when one is given) */
     const redecideBy = (vision: VisionPick | undefined) => async (p: Page, st: Step): Promise<string | null> => {
       const target = st.find?.target ?? st.label ?? st.at?.name ?? st.at?.text
@@ -582,8 +588,10 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
             },
             captured: () => captured,
             forget: (keep) => { captured.length = keep }
-          }
+          },
+          ...(inp.resume ? { resume: inp.resume } : {})
         })
+        if (done.path) saved = { script: s, results: done.path, board: done.board }
         result = { board: done.board, fixes: done.fixes }
         scriptOut = done.outcome
       } else scriptOut = await performScript(how)
@@ -744,6 +752,8 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     }
     if (inp.rehearse) {
       writeFileSync(join(inp.runDir, 'rehearsal.json'), JSON.stringify(result ?? null, null, 2))
+      // what "Open in rehearsal" starts from, later
+      if (saved) writeSavedPath(join(inp.runDir, PATH_FILE), saved, secrets)
       // the whole plan, so the recording can use it as it is
       writeFileSync(join(inp.runDir, 'plan.json'), JSON.stringify(plan, null, 2))
       // the sign-in carries over to the recording: the profile stays, and cookies that end with the browser are kept with it
@@ -1091,7 +1101,11 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       plan.notes.push(note)
       mediaNotes.push(note)
     }
-    return { ...base, plan, video: res.file, durationSec: res.durationSec, redactionMisses: take.redactionMisses, mediaNotes, aiClips: inserts.length, aiMusic: res.musicSource === 'ai', pari: report, editable }
+    const filmSkips = (run.skipped ?? []).flatMap((k) => {
+      const n = plan.playbook.steps.find((st) => st.id === k.step)?.of
+      return n === undefined ? [] : [{ n, why: k.why }]
+    })
+    return { ...base, plan, ...(filmSkips.length ? { filmSkips } : {}), video: res.file, durationSec: res.durationSec, redactionMisses: take.redactionMisses, mediaNotes, aiClips: inserts.length, aiMusic: res.musicSource === 'ai', pari: report, editable }
   } finally {
     inp.signal?.removeEventListener('abort', onAbort)
     await browser.close().catch(() => undefined)

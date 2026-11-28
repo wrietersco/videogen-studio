@@ -48,6 +48,18 @@ export interface RehearsalDeps extends RehearsalHooks {
   locate?: (atom: Atom | undefined, hint: string, asked: string) => Promise<Picked | null>
   /** changing a step that already ran (absent: steps cannot be changed) */
   rewind?: Rewind
+  /** "Open in rehearsal": an earlier check of these steps is repeated up to one of them, which waits for the person */
+  resume?: Resume
+}
+
+/** an earlier check to start from */
+export interface Resume {
+  /** what each step turned into, in the script's order (its saved actions name the exact controls) */
+  results: ItemResult[][]
+  /** how its steps went */
+  board: RehearsalBoard
+  /** the step to stop at */
+  stepId: string
 }
 
 /** what is needed to go back to an earlier step without deciding anything again */
@@ -67,6 +79,8 @@ export interface RehearsalResult {
   outcome: ScriptOutcome
   board: RehearsalBoard
   fixes: RehearsalFix[]
+  /** what each step turned into, with its saved actions, so a later rehearsal can start from here (absent: stopped) */
+  path?: ItemResult[][]
 }
 
 /** what one action of a step turned out to be */
@@ -473,6 +487,9 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
   }
 
   /** a step written as clicks: one action at a time, so a fix happens exactly where it is needed */
+  /** "Open in rehearsal": the action to wait at, without trying it first */
+  let waitAt: { stepId: string; part: number; why: string } | null = null
+
   const doActions = async (item: ScriptItem, step: RehearsalStep): Promise<ItemResult> => {
     const pieces: ItemResult[] = []
     const parts: ItemResult['parts'] = []
@@ -494,9 +511,12 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
       // the person asked to point at what this step uses
       const pointed = pointFirst === step.id
       if (pointed) pointFirst = null
+      const held = waitAt?.stepId === step.id && waitAt.part === k ? waitAt : null
+      if (held) waitAt = null
       let verdict: Verdict
       let out: ScriptOutcome | null = null
       if (pointed) verdict = { status: 'failed', why: 'you asked to point at it' }
+      else if (held) verdict = { status: 'failed', why: held.why }
       else if (atom) {
         out = await run({ ...item, atoms: [atom], unread: [], goal: undefined, explain: undefined })
         actions += out.actions
@@ -557,11 +577,14 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
     startPart(step.id, firstId)
     here.goal = true
     move(step.id, firstId, 'running', 'Working it out on the page')
-    const out = await run(item)
+    const held = waitAt?.stepId === step.id ? waitAt : null
+    if (held) waitAt = null
+    // (opened in rehearsal: the person says what to do before anything is worked out again)
+    const out: ScriptOutcome = held ? { results: [], actions: 0, skipped: [], failure: held.why } : await run(item)
     actions += out.actions
     const made = out.results
     const bad = made.filter((r) => r.status === 'not-done' || r.status === 'partial')
-    const failure = out.failure ? judge(out, undefined).why : !made.length ? 'nothing was done for it' : (bad.flatMap((r) => r.skipped.map((s) => s.why))[0] ?? (bad.length ? 'only part of it was done' : ''))
+    const failure = held ? held.why : out.failure ? judge(out, undefined).why : !made.length ? 'nothing was done for it' : (bad.flatMap((r) => r.skipped.map((s) => s.why))[0] ?? (bad.length ? 'only part of it was done' : ''))
     // what the planner did, one line each, in place of the single "working it out" part
     const shown: RehearsalPart[] = made
       .filter((r) => r.item.atoms.length)
@@ -613,6 +636,50 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
   }
 
   /**
+   * The saved actions of the first `upto` steps, done again: nothing is decided again and no model is asked. An action
+   * with a real effect is asked about before it happens again. Answers the first step that no longer fits (or `upto`).
+   */
+  const repeat = async (saved: Array<ItemResult['steps']>, upto: number): Promise<number> => {
+    for (let j = 0; j < upto; j++) {
+      for (const st of saved[j] ?? []) {
+        stopped()
+        // waiting is only for the film; what the person did by hand is asked for again by running the step
+        if (st.kind === 'wait') continue
+        here = { stepId: board.steps[j].id, partId: board.steps[j].parts[0].id, approved: new Set(), declined: null }
+        const word = st.label && (st.kind === 'click' || st.kind === 'dblclick') ? realWorldEffect(st.label) : null
+        if (word && !(await confirm(st.label!, word))) continue
+        if (!(await deps.rewind!.replay({ ...st, id: `again-${j}`, beat: 0 } as Step))) {
+          inp.log(`  step ${numberOf(items[j])} could not be repeated as saved, so it is done again from here`)
+          return j
+        }
+      }
+    }
+    return upto
+  }
+
+  /** "Open in rehearsal": the earlier check's steps up to the one asked for, then wait there. Answers the step to go on from */
+  const resumeAt = async (from: Resume): Promise<number> => {
+    const target = Math.max(0, board.steps.findIndex((s) => s.id === from.stepId))
+    const was = from.board.steps[target]
+    const part = Math.max(0, was?.parts.findIndex((p) => p.status !== 'done') ?? 0)
+    show()
+    await live.banner('Repeating the steps that worked')
+    const upto = await repeat(from.results.slice(0, target).map((rs) => rs.flatMap((r) => r.steps)), target)
+    await live.banner(null)
+    for (let j = 0; j < upto; j++) {
+      marks[j] = { results: results.length, skipped: skippedAll.length, fixes: fixes.length, report: board.report.length, captured: 0, last }
+      results.push(...from.results[j])
+      for (const r of from.results[j]) for (const s of r.skipped) skippedAll.push({ ...s, n: numberOf(r.item), said: r.item.said })
+      const old = from.board.steps[j]
+      if (old) board = { ...board, steps: board.steps.map((s, i) => (i === j ? { ...old, id: s.id } : s)) }
+      if (old && (old.status === 'skipped' || old.status === 'failed')) report(`Step ${old.n} ("${old.asked.slice(0, 80)}") was left out last time and is still left out.`)
+    }
+    if (upto === target) waitAt = { stepId: board.steps[target].id, part: Math.min(part, board.steps[target].parts.length - 1), why: was?.status === 'done' ? 'you opened it from your video' : 'it was left out of your last video' }
+    show()
+    return upto
+  }
+
+  /**
    * Back to step `to.index`, as changed: the app is opened as it was before the first step, the saved actions of the steps
    * before it are done again (nothing is decided again, no model is asked), and the run goes on live from there. A saved
    * action that no longer fits is where the live run takes over instead. Answers the step to go on from.
@@ -640,25 +707,7 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
     await live.banner('Going back: repeating the steps that worked')
     let resume = to.index
     if (!(await rewind.restart())) resume = 0
-    else {
-      for (let j = 0; j < resume; j++) {
-        for (const st of saved[j]) {
-          stopped()
-          // waiting is only for the film; what the person did by hand is asked for again by running the step
-          if (st.kind === 'wait') continue
-          here = { stepId: board.steps[j].id, partId: board.steps[j].parts[0].id, approved: new Set(), declined: null }
-          const word = st.label && (st.kind === 'click' || st.kind === 'dblclick') ? realWorldEffect(st.label) : null
-          // an action with a real effect is asked about again before it happens again
-          if (word && !(await confirm(st.label!, word))) continue
-          if (!(await rewind.replay({ ...st, id: `again-${j}`, beat: 0 } as Step))) {
-            inp.log(`  step ${numberOf(items[j])} could not be repeated as saved, so it is done again from here`)
-            resume = j
-            break
-          }
-        }
-        if (resume === j) break
-      }
-    }
+    else resume = await repeat(saved, resume)
     await live.banner(null)
     const mark = marks[resume]
     results.length = mark.results
@@ -675,9 +724,17 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
     return resume
   }
 
+  /** what each step turned into, every saved action naming exactly the control that was used */
+  const savedPath = (): ItemResult[][] => {
+    const located = attachLocators(results.flatMap((r) => r.steps), deps.rewind!.captured())
+    let at = 0
+    const named = results.map((r) => ({ ...r, steps: located.slice(at, (at += r.steps.length)) }))
+    return items.map((_, j) => named.slice(marks[j]?.results ?? named.length, marks[j + 1]?.results ?? named.length))
+  }
+
   show()
   try {
-    let i = 0
+    let i = deps.resume && deps.rewind ? await resumeAt(deps.resume) : 0
     for (;;) {
       try {
         for (; i < items.length; i++) {
@@ -701,5 +758,5 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
   }
   board = { ...board, finished: true }
   show()
-  return { outcome: { results, actions, skipped: skippedAll, ...scriptStats(results) }, board, fixes }
+  return { outcome: { results, actions, skipped: skippedAll, ...scriptStats(results) }, board, fixes, ...(deps.rewind ? { path: savedPath() } : {}) }
 }

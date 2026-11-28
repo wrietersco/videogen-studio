@@ -15,7 +15,8 @@ import { ReviseCancelled, editIsEmpty, interpretRevision, needsRerecord, reviseR
 import { readStyle, youtubeReadiness } from './style'
 import { MAX_SAID, REHEARSAL_ANSWERS, type RehearsalAnswer, type RehearsalBoard, type RehearsalPause } from '../../shared/rehearsal'
 import { Pauser } from './rehearsal/pauser'
-import { makeVideo } from './rehearsal/make'
+import { makeVideo, REHEARSAL_DIR } from './rehearsal/make'
+import { leftOutOf, PATH_FILE, readSavedPath } from './rehearsal/savedPath'
 import { RunCancelled, runAppRecording, type MediaTools, type RunHooks, type RunInput, type RunOutput } from './run'
 import { meter, readProjectUsage, type ProjectUsage } from '../usage/meter'
 import type { AppReconStore } from './store'
@@ -61,6 +62,9 @@ interface StartOptions {
   parent?: { runId: string; revision: RecordingRevision }
   /** show the browser while the steps are checked (otherwise it only comes up when a step needs the person) */
   watch?: boolean
+  /** "Open in rehearsal": an earlier video's check, to start from at one of its steps, and the plan its brief was read into */
+  resume?: RunInput['resume']
+  planned?: RunInput['planned']
 }
 
 const DOC_EXT =new Set(['.txt', '.md', '.markdown', '.csv', '.json'])
@@ -199,6 +203,30 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
     return true
   })
 
+  /**
+   * "Open in rehearsal" on a step a finished video left out: the check of that video is repeated up to the step, which waits
+   * for the person; the steps after it are done again, and a new video is made (the earlier one is kept).
+   */
+  ipcMain.handle('apprec:reopen', async (_e, runId: unknown, stepId: unknown) => {
+    if (!isRunId(runId) || typeof stepId !== 'string') return fail('Invalid recording')
+    const parent = d.store.runs().find((r) => r.id === runId)
+    if (!parent || parent.status !== 'done' || !parent.video) return fail('Only a finished video can be opened in rehearsal.')
+    const dir = d.store.runDir(runId)
+    const saved = readSavedPath(join(dir, REHEARSAL_DIR, PATH_FILE))
+    const step = saved?.board.steps.find((s) => s.id === stepId)
+    if (!saved || !step) return fail('The steps of this video were not kept, so it cannot be opened in rehearsal. Make the video again.')
+    if (!(d.canRehearse?.() ?? canShowWindow())) return fail('Opening a step in rehearsal needs Edge or Chrome installed, because you help in a browser window.')
+    // the brief is not read (or paid for) a second time
+    let planned: RunInput['planned']
+    try {
+      planned = JSON.parse(readFileSync(join(dir, 'film-plan.json'), 'utf8')) as RunInput['planned']
+    } catch {
+      planned = undefined
+    }
+    const revision: RecordingRevision = { request: `Open step ${step.n} in rehearsal`, route: 'rerecord', source: 'rules', changed: [`The steps before step ${step.n} were repeated as saved, and it was done again with you.`], kept: ['The app, its login and your other settings'], cannot: [] }
+    return startRun(parent.appId, { watch: true, resume: { ...saved, stepId }, planned, parent: { runId, revision } })
+  })
+
   /** one full run: check the steps, record, produce. Also how a typed change that alters what is filmed is made (the change is added to the brief). */
   async function startRun(id: unknown, o: StartOptions) {
     if (!isAppId(id)) return fail('Invalid app')
@@ -310,6 +338,7 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
       siteBrand: brandSourceOf(app.brandSource, !!app.brandId) === 'site',
       signal: abort.signal,
       reuse: savedPlan ?? undefined,
+      ...(o.resume ? { resume: o.resume, planned: o.planned } : {}),
       control,
       media: { tools: useAi ? (d.media?.(rec.id) ?? null) : null, clips: app.aiMedia === true, music: app.aiMusic === true },
       pari
@@ -357,6 +386,8 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
           status: 'done',
           finishedAt: new Date().toISOString(),
           ...(board ? { rehearsal: board } : {}),
+          ...(board && leftOutOf(board, out.filmSkips).length ? { leftOut: leftOutOf(board, out.filmSkips) } : {}),
+          ...(out.video && existsSync(join(d.store.runDir(rec.id), REHEARSAL_DIR, PATH_FILE)) ? { reopen: true } : {}),
           video: out.video,
           durationSec: out.durationSec,
           pages: out.pages,

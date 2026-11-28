@@ -221,6 +221,13 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
     setLinkError(null)
   }
 
+  /** a step a finished video left out, done again with the person */
+  const reopen = async (runId: string, stepId: string): Promise<void> => {
+    setError(null)
+    const r = await api.appRec.reopen(runId, stepId)
+    if (!r.ok) setError(r.error)
+  }
+
   const [reuse, setReuse] = useState(false)
   const [watch, setWatch] = useState(false)
   const pickStyle = async (kind: 'images' | 'video') => {
@@ -562,7 +569,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
           )}
         </div>
 
-        {live && <RunPanel live={live} onRevise={revise} onClose={() => setLive(null)} onReviewAnswered={() => setLive((l) => (l ? { ...l, review: null } : l))} onDecided={() => setLive((l) => (l ? { ...l, decide: null } : l))} onHandoffDone={() => setLive((l) => (l ? { ...l, handoff: null } : l))} />}
+        {live && <RunPanel live={live} onReopen={reopen} onRevise={revise} onClose={() => setLive(null)} onReviewAnswered={() => setLive((l) => (l ? { ...l, review: null } : l))} onDecided={() => setLive((l) => (l ? { ...l, decide: null } : l))} onHandoffDone={() => setLive((l) => (l ? { ...l, handoff: null } : l))} />}
         {live?.rehearsal?.open && !live.result && <RehearsalPanel rehearsal={live.rehearsal} />}
 
         {myRuns.length > 0 && (
@@ -603,6 +610,12 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
                   ))}
                 </div>
                 {r.status === 'done' && <CostToggle runId={r.id} />}
+                {r.status === 'done' && !!r.leftOut?.length && (
+                  <details className="mt-1">
+                    <summary className="cursor-pointer text-[11px] font-bold uppercase tracking-wide text-ink/40">⏭ Steps left out ({r.leftOut.length})</summary>
+                    <LeftOutSteps run={r} disabled={running} onOpen={(runId, stepId) => void reopen(runId, stepId)} />
+                  </details>
+                )}
                 {r.revision && (
                   <details className="mt-1">
                     <summary className="cursor-pointer text-[11px] font-bold uppercase tracking-wide text-ink/40">✏️ What was changed from the earlier video</summary>
@@ -690,7 +703,37 @@ const reviseHint = (editable?: boolean): string =>
     ? 'Words, voice, language, cards, music, colours and cutting a part are changed on the video you already have: minutes, and the app is not opened. Changing what is filmed records the app again. Your earlier video is kept.'
     : 'This video was made before changes could be kept with it, so the app is recorded again with your change added. Your earlier video is kept.'
 
-function RunPanel({ live, onRevise, onClose, onReviewAnswered, onDecided, onHandoffDone }: { live: Live; onRevise: (runId: string, request: string) => Promise<boolean>; onClose: () => void; onReviewAnswered: () => void; onDecided: () => void; onHandoffDone: () => void }) {
+/** the steps a video left out, each with a way back to it */
+function LeftOutSteps({ run, disabled, onOpen }: { run: RunRecord; disabled: boolean; onOpen: (runId: string, stepId: string) => void }) {
+  if (!run.leftOut?.length) return null
+  return (
+    <div className="mt-2 rounded-xl border-2 border-coral/30 bg-white px-3 py-2 text-xs text-ink" aria-label="Steps left out">
+      <div className="font-bold">Steps left out of this video</div>
+      <ul className="mt-1 space-y-1.5">
+        {run.leftOut.map((s) => (
+          <li key={s.stepId} className="flex flex-wrap items-center gap-2" data-left-out={s.n}>
+            <span className="min-w-0 flex-1">
+              <span className="font-black">{s.n}.</span> {s.asked} <span className="text-ink/55">— {s.why.replace(/^Skipped: /, '')}</span>
+            </span>
+            {run.reopen && (
+              <button
+                disabled={disabled}
+                onClick={() => onOpen(run.id, s.stepId)}
+                title="Repeats the steps before this one, then waits on it so you can fix it. A new video is made; this one is kept."
+                aria-label={`Open step ${s.n} in rehearsal`}
+                className="btn-ghost shrink-0 !px-3 !py-1 !text-xs"
+              >
+                🎭 Open in rehearsal
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function RunPanel({ live, onReopen, onRevise, onClose, onReviewAnswered, onDecided, onHandoffDone }: { live: Live; onReopen: (runId: string, stepId: string) => void; onRevise: (runId: string, request: string) => Promise<boolean>; onClose: () => void; onReviewAnswered: () => void; onDecided: () => void; onHandoffDone: () => void }) {
   const stages = live.checked ? CHECKED_STAGES : STAGES
   const idx = stages.findIndex((s) => s.id === live.stage)
   const done = live.result
@@ -761,6 +804,7 @@ function RunPanel({ live, onRevise, onClose, onReviewAnswered, onDecided, onHand
               <ul className="mt-1 list-disc space-y-0.5 pl-4">{done.rehearsal.report.map((n, i) => <li key={i}>{n}</li>)}</ul>
             </div>
           )}
+          <LeftOutSteps run={done} disabled={false} onOpen={onReopen} />
           {/* (what is already listed under "About your steps" is not said twice) */}
           {done.notes.length > 0 && <div className="mt-3 text-xs text-ink/55">{done.notes.filter((n) => !done.rehearsal?.report.includes(n)).join(' · ')}</div>}
           {!!done.advisory?.length && <div className="mt-2 text-xs text-ink/55">Not enforced automatically: {done.advisory.join(' | ')}</div>}

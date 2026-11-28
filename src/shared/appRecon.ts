@@ -202,7 +202,9 @@ export const Step = z.object({
   /** a rehearsed step: once done, the page should be on this address (path, query and hash); waited for, never a reason to stop */
   waitFor: z.object({ path: z.string() }).optional(),
   /** a 'handoff' step the person did by hand in the rehearsal that could not be saved as actions: their words for it */
-  manual: z.string().optional()
+  manual: z.string().optional(),
+  /** the number the person wrote in front of the step this belongs to */
+  of: z.number().int().optional()
 })
 export type Step = z.infer<typeof Step>
 

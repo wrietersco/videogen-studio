@@ -110,7 +110,22 @@ export interface RecordingRevision {
   source: 'ai' | 'rules'
 }
 
+/** a step a finished video left out */
+export interface LeftOut {
+  /** the step in the check's list ("s3") */
+  stepId: string
+  /** the number the person wrote */
+  n: number
+  asked: string
+  why: string
+  when: 'check' | 'filming'
+}
+
 export interface RunRecord {
+  /** the steps the video left out */
+  leftOut?: LeftOut[]
+  /** the check's steps were kept, so a step can be opened in rehearsal */
+  reopen?: boolean
   /** how the steps went when they were checked before recording */
   rehearsal?: RehearsalBoard
   id: string

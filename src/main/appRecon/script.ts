@@ -745,7 +745,7 @@ export function scriptPlan(inp: ScriptPlanInput): Plan {
     if (groups.length > 1 && !groups[0].steps.length && !hasMain) groups.shift()
     for (const g of groups) {
       // a step that changed nothing is not held on screen (the film's length follows what was really shown)
-      for (const st of g.steps) steps.push({ ...st, id: id(), beat, ...(r.unchanged ? { holdMs: Math.min(st.holdMs ?? 1500, 1500) } : {}) })
+      for (const st of g.steps) steps.push({ ...st, id: id(), beat, of: numberOf(r.item), ...(r.unchanged ? { holdMs: Math.min(st.holdMs ?? 1500, 1500) } : {}) })
       if (!steps.some((x) => x.beat === beat)) steps.push({ id: id(), beat, kind: 'wait', intent: groups.length > 1 ? 'inspect' : undefined, focus: 'page' })
       const lastOf = steps[steps.length - 1]
       if (groups.length > 1 && !g.pick && steps.some((x) => x.beat === beat && x.kind !== 'wait') && !(lastOf.kind === 'wait' && lastOf.intent === 'inspect')) steps.push({ id: id(), beat, kind: 'wait', intent: 'inspect', focus: 'page' })

@@ -106,6 +106,7 @@ export async function makeVideo(input: RunInput, hooks: RunHooks, o: MakeOptions
     const out = await o.runner(
       {
         ...input,
+        resume: undefined,
         reuse: checked.plan,
         planned: carried?.planned ?? null,
         rehearsed: carried
