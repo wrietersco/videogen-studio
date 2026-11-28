@@ -81,6 +81,7 @@ describe('reading a hint', () => {
   it('takes the name, the colour and the place out of it', () => {
     const specs = hintSpecs(atomOf('click `Order`'), 'it’s the blue button at the bottom')
     expect(specs.some((s) => /blue/.test(s.target) && s.region === 'bottom')).toBe(true)
+    expect(hintSpecs(atomOf('click `Order`'), 'it’s the blue Add to cart button at the bottom')[0]).toMatchObject({ target: 'Add to cart', region: 'bottom' })
     // a name in quotes comes first
     expect(hintSpecs(atomOf('click `Order`'), 'I mean "Buy now" at the top')[0]).toMatchObject({ target: 'Buy now', region: 'top' })
     expect(hintSpecs(atomOf('type "x" in the search box'), 'the box on the right').every((s) => s.kind === 'type')).toBe(true)
@@ -178,7 +179,7 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>Five buttons</title><b
 <h1>Five buttons</h1>
 ${['One', 'Two', 'Two B', 'Three', 'Four', 'Five'].map((n) => `<button style="font-size:20px;margin:6px" onclick="fetch('/hit/${n.replace(' ', '')}');document.getElementById('log').textContent+=' pressed ${n};'">${n}</button>`).join('')}
 <p id="log"></p>
-<div style="position:fixed;left:40px;top:40%"><button style="background:#d22;color:#fff">Order</button></div>
+<div style="position:fixed;left:40px;top:40%"><button style="background:#d22;color:#fff">Order</button> <button aria-label="Blue" style="width:26px;height:26px;border-radius:50%;background:#1447e6"></button> <button id="cart" style="background:#1447e6;color:#fff">Add to basket</button></div>
 <div style="position:fixed;left:40px;bottom:20px"><button id="blue" style="background:#1447e6;color:#fff">Continue</button> <button style="background:#d22;color:#fff">Cancel</button></div>`
 
 describe.skipIf(!findChrome() || !canShowWindow())('on a real page', () => {
@@ -212,6 +213,12 @@ describe.skipIf(!findChrome() || !canShowWindow())('on a real page', () => {
     const found = await locateByHint({ page, gate, log: () => undefined }, atomOf('click `Submit order form`'), 'it’s the blue button at the bottom', 'Click "Submit order form"')
     expect(found).toBeTruthy()
     expect(await page.$eval(found!.selector, (e) => e.id)).toBe('blue')
+  })
+
+  it('Say takes the name in a hint before its colour', async () => {
+    const gate = new PolicyGate(interpretGuardrails('', [url], {}).guardrails)
+    const found = await locateByHint({ page, gate, log: () => undefined }, atomOf('click `Purchase this now`'), 'it’s the blue Add to basket button', 'Click "Purchase this now"')
+    expect(await page.$eval(found!.selector, (e) => e.id)).toBe('cart')
   })
 
   it('Say tells the model looking at the screen what the person said', async () => {

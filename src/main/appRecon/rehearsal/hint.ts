@@ -31,6 +31,18 @@ export function hintAtoms(atom: Atom | undefined, hint: string): Atom[] {
   return atom && !isPointable(atom) ? [atom] : []
 }
 
+/** words that say what kind of thing it is, or how it looks: not its name */
+const KIND_WORDS = /\b(?:the|a|an|that|this|button|link|icon|box|field|tab|option|item|one|thing|control|menu|called|named|labell?ed|says?|saying|with|which|colou?red|grey|light|dark|bright|pale|big|small|large|little|round)\b/gi
+/** where it is: "at the bottom", "on the left of the page", "next to the price" */
+const PLACE_WORDS = /\b(?:(?:(?:at|on|in)\s+(?:the\s+)?)(?:very\s+)?(?:top|bottom|left|right|middle|centre|center|header|footer|corner|side)|next\s+to|beside|above|below|under(?:neath)?|near)\b.*$/i
+
+/** the name a hint gives the thing, without how it looks, where it is or what kind it is: "the blue Add to cart button" → "Add to cart" */
+export function nameIn(hint: string): string {
+  let s = describing(hint).replace(VERB, ' ').replace(PLACE_WORDS, ' ')
+  for (const c of coloursIn(hint)) s = s.replace(new RegExp(`\\b${c}\\b`, 'gi'), ' ')
+  return s.replace(KIND_WORDS, ' ').replace(/[^\p{L}\p{N} '’&+-]/gu, ' ').replace(/\s+/g, ' ').trim()
+}
+
 /** what to look for on the page, best first */
 export function hintSpecs(atom: Atom | undefined, hint: string): FindSpec[] {
   const kind: FindSpec['kind'] = atom?.action === 'type' ? 'type' : atom?.action === 'select' ? 'select' : atom?.action === 'hover' ? 'hover' : 'click'
@@ -45,6 +57,9 @@ export function hintSpecs(atom: Atom | undefined, hint: string): FindSpec[] {
   const quoted = QUOTED.exec(hint)
   const name = quoted?.[1] ?? quoted?.[2]
   if (name) add({ target: name.trim(), kind, ...(region ? { region } : {}) })
+  // a name said beside a colour or a place counts before either ("the blue Add to cart button" is not the "Blue" swatch)
+  const bare = nameIn(hint)
+  if (bare && bare.split(' ').length <= 6) add({ target: bare, kind, ...(region ? { region } : {}) })
   // the hint read the way a step is read ("the blue button at the bottom": colour, name, place)
   const read = scriptFromActions([VERB.test(words) ? words : `click ${words}`])?.items[0]?.atoms.find((a) => 'find' in a)
   if (read && 'find' in read) {
