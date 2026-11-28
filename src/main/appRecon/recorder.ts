@@ -1,9 +1,10 @@
 /// <reference lib="dom" />
 // page.evaluate() callbacks run inside the browser, so they use DOM types
+import sharp from 'sharp'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { CDPSession, Page } from 'puppeteer-core'
+import type { CDPSession, Page, ScreenshotOptions } from 'puppeteer-core'
 import { FILM, type Playbook, type Rect, type Step, type Take, type TimelineBeat } from '@shared/appRecon'
 import type { PolicyGate } from './policy'
 import { checkSecretFill } from './detect'
@@ -135,6 +136,8 @@ export class FrameRecorder {
 
   private stills: Promise<void> | null = null
   private rolling = false
+  /** puts the page's own screenshot back once filming is over */
+  private restore: (() => void) | null = null
 
   /**
    * Starts recording. Chrome's screencast only ever sends pictures at the page's
@@ -154,6 +157,17 @@ export class FrameRecorder {
       // the clip's scale is what makes the picture full size (the page's own pixel density is not applied to it)
       const clip = { x: 0, y: 0, width: vp.width, height: vp.height, scale: width / vp.width }
       this.rolling = true
+      // any other picture asked of this page while it is filmed (a before-and-after look at a click, the picture of a
+      // pause) is cut out of one taken the film's own way: an ordinary screenshot makes Chrome hand the film small ones for
+      // seconds afterwards
+      const ordinary = this.page.screenshot
+      this.page.screenshot = (async (options?: ScreenshotOptions) => {
+        if (options?.fullPage) return ordinary.call(this.page, options)
+        const at = await client.send('Page.getLayoutMetrics').then((m) => ({ x: m.cssVisualViewport?.pageX ?? 0, y: m.cssVisualViewport?.pageY ?? 0 }))
+        const full = await client.send('Page.captureScreenshot', { format: 'jpeg', quality: 90, optimizeForSpeed: true, clip: { ...clip, x: at.x, y: at.y } })
+        return pictureFrom(Buffer.from(full.data, 'base64'), at, clip.scale, options)
+      }) as Page['screenshot']
+      this.restore = () => { this.page.screenshot = ordinary }
       // three pictures in flight at once keep the frame rate up while each one is being encoded
       const worker = async () => {
         while (this.rolling) {
@@ -197,6 +211,8 @@ export class FrameRecorder {
     this.endTs = this.clock(Date.now() / 1000)
     this.rolling = false
     await this.stills
+    this.restore?.()
+    this.restore = null
     await this.client?.send('Page.stopScreencast').catch(() => undefined)
     await Promise.all(this.writes)
     const frames = this.frames
@@ -218,6 +234,27 @@ export class FrameRecorder {
   offsetSec(): number {
     return this.frames.length ? this.frames[0].ts - this.t0 : 0
   }
+}
+
+/**
+ * What `page.screenshot(options)` would have answered, cut from a picture of the view taken the film's way. `at`: where the
+ * view is on the page; `scale`: pictures per page pixel. (A clip is in page coordinates unless the capture is kept to the
+ * view; whatever of it is outside the view is cut off.)
+ */
+export async function pictureFrom(view: Buffer, at: { x: number; y: number }, scale: number, options?: ScreenshotOptions): Promise<Uint8Array | string> {
+  let img = sharp(view)
+  const c = options?.clip
+  if (c) {
+    const meta = await sharp(view).metadata()
+    const onPage = options?.captureBeyondViewport !== false
+    const left = Math.max(0, Math.min((meta.width ?? 1) - 1, Math.round((c.x - (onPage ? at.x : 0)) * scale)))
+    const top = Math.max(0, Math.min((meta.height ?? 1) - 1, Math.round((c.y - (onPage ? at.y : 0)) * scale)))
+    const width = Math.max(1, Math.min((meta.width ?? 1) - left, Math.round(c.width * scale)))
+    const height = Math.max(1, Math.min((meta.height ?? 1) - top, Math.round(c.height * scale)))
+    img = img.extract({ left, top, width, height })
+  }
+  const out = options?.type === 'jpeg' ? await img.jpeg({ quality: options.quality ?? 80 }).toBuffer() : options?.type === 'webp' ? await img.webp().toBuffer() : await img.png().toBuffer()
+  return options?.encoding === 'base64' ? out.toString('base64') : new Uint8Array(out)
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,7 +14,9 @@ vi.mock('electron', () => ({
   default: { safeStorage: { isEncryptionAvailable: () => true, encryptString: (s: string) => Buffer.from(s), decryptString: (b: Buffer) => b.toString() } }
 }))
 
-import { canShowWindow, findChrome } from '../src/main/appRecon/browser'
+import sharp from 'sharp'
+import { canShowWindow, findChrome, launch } from '../src/main/appRecon/browser'
+import { FrameRecorder } from '../src/main/appRecon/recorder'
 import { registerAppReconIpc } from '../src/main/appRecon/ipc'
 import type { LivePage } from '../src/main/appRecon/rehearsal/live'
 import { makeVideo, REHEARSAL_DIR } from '../src/main/appRecon/rehearsal/make'
@@ -263,4 +265,40 @@ describe.skipIf(!findChrome() || !canShowWindow())('a left-out step opened and f
     await vi.waitFor(() => expect(hits).toEqual(['One', 'Two', 'Three', 'One', 'Two', 'Three']))
     expect(readSavedPath(join(root, 'second', REHEARSAL_DIR, PATH_FILE))).toBeTruthy()
   }, 240000)
+})
+
+describe.skipIf(!findChrome())('filming a phone-shaped page while other pictures are taken of it', () => {
+  it('keeps every film picture full size, and gives the other picture the part it asked for', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'vg-p5f-'))
+    const browser = await launch({ width: 390, height: 600, scale: 1080 / 390, mobile: true, userDataDir: join(root, 'profile') })
+    try {
+      const page = await browser.newPage()
+      // a red bar down the right edge: a small picture of the page would not reach it
+      await page.setContent('<meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;height:2000px"><div style="position:fixed;right:0;top:0;width:14px;height:100vh;background:#f00"></div><div style="position:absolute;left:20px;top:100px;width:100px;height:50px;background:#00f"></div>')
+      const ordinary = page.screenshot
+      const rec = new FrameRecorder(page, join(root, 'frames'))
+      await rec.start(1080, Math.round(600 * (1080 / 390)), { sharp: true })
+      await new Promise((r) => setTimeout(r, 600))
+      for (let i = 0; i < 6; i++) {
+        const cut = Buffer.from((await page.screenshot({ type: 'png', clip: { x: 30, y: 110, width: 40, height: 20 }, captureBeyondViewport: false })) as Uint8Array)
+        const { data, info } = await sharp(cut).raw().toBuffer({ resolveWithObject: true })
+        expect([info.width, info.height]).toEqual([111, 55])
+        expect(data[2]).toBeGreaterThan(200)
+        expect(data[0]).toBeLessThan(60)
+        await new Promise((r) => setTimeout(r, 150))
+      }
+      await new Promise((r) => setTimeout(r, 800))
+      await rec.stop()
+      expect(page.screenshot).toBe(ordinary)
+      for (const f of readdirSync(join(root, 'frames')).filter((x) => x.endsWith('.jpg'))) {
+        const { data, info } = await sharp(join(root, 'frames', f)).raw().toBuffer({ resolveWithObject: true })
+        const i = (Math.floor(info.height / 2) * info.width + info.width - 6) * info.channels
+        expect(info.width, f).toBe(1080)
+        expect(data[i] > 200 && data[i + 1] < 60, f).toBe(true)
+      }
+    } finally {
+      await browser.close()
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
+    }
+  }, 120000)
 })
