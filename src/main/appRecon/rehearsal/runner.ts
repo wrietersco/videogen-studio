@@ -7,6 +7,7 @@ import { realWorldEffect } from './effects'
 import { performPointed, picksNeeded, type Fixed } from './fix'
 import type { LivePage, Picked } from './live'
 import type { Pauser, Waited } from './pauser'
+import { carriesValue, namedValue } from './value'
 
 /**
  * The rehearsal: the person's steps, one action at a time, for real, in a browser they can see. Each action is carried
@@ -145,12 +146,21 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
     return got.type === 'answer' && got.answer === 'approve'
   }
 
+  /** the control last used for the action in hand: what it was called, and the words on it just before */
+  let used: { selector: string; name: string; words: string } | null = null
+  const note = async (t: Parameters<Aim>[0]) => {
+    if (t.selector) used = { selector: t.selector, name: t.label, words: await live.describe(t.selector) }
+  }
+
   const aim: Aim = async (t) => {
     // a "no" holds for the rest of this action (so no other control is pressed in its place); in a goal, for that control
     if (here.declined !== null && (!here.goal || here.declined === t.label)) return false
     await live.ring(t)
     const word = t.press ? realWorldEffect(t.label) : null
-    if (!word || here.approved.has(t.label)) return true
+    if (!word || here.approved.has(t.label)) {
+      await note(t)
+      return true
+    }
     if (!(await confirm(t.label, word))) {
       here.declined = t.label
       return false
@@ -158,7 +168,19 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
     here.approved.add(t.label)
     // the ring again, now that it is going to happen
     await live.ring(t)
+    await note(t)
     return true
+  }
+
+  /** a step that names a value is not done when neither the control used nor what it shows afterwards carries it */
+  const checkValue = async (atom: Atom, r: ItemResult | undefined): Promise<Verdict | null> => {
+    const value = namedValue(atom)
+    if (value === null || !used) return null
+    const after = await live.describe(used.selector)
+    // (a drop-down's chosen entry is what the engine read from the list)
+    if (carriesValue(value, [used.words, after, ...(r?.picks.map((p) => p.option) ?? [])])) return null
+    const instead = used.words || used.name
+    return { status: 'unsure', why: `you asked for "${value}", but what I used was "${clean(instead).slice(0, 80)}"` }
   }
 
   const logged: string[] = []
@@ -301,6 +323,7 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
 
   const startPart = (stepId: string, partId: string) => {
     here = { stepId, partId, approved: new Set(), declined: null }
+    used = null
     logged.length = 0
   }
 
@@ -338,13 +361,15 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
         if (atom) parts[k] = { done: false, verified: false, changed: false }
         continue
       }
+      const missed = verdict.status === 'done' && atom ? await checkValue(atom, r) : null
+      if (missed) verdict = missed
       if (verdict.status === 'done') {
         move(step.id, partId, 'done', didWords() || 'Done')
         if (r) pieces.push(r)
         if (atom) parts[k] = r?.parts[0] ?? { done: true, verified: true, changed: true }
         continue
       }
-      const settled = await hold(item, atom, verdict, verdict.status === 'unsure' ? didWords() : '')
+      const settled = await hold(item, atom, verdict, verdict.status === 'unsure' && !missed ? didWords() : '')
       if (settled.how === 'point' || settled.how === 'manual' || (settled.how === 'keep' && settled.fixed)) {
         const steps = settled.fixed?.steps ?? []
         fixes.push({ step: numberOf(item), asked: step.parts[k].asked, how: settled.how === 'manual' ? 'manual' : 'point', picks: settled.picks ?? [], steps })

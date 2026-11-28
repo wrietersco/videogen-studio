@@ -2,7 +2,7 @@
 // page.evaluate() callbacks run inside the browser, so they use DOM types
 import type { ElementHandle, Frame, Page } from 'puppeteer-core'
 import type { Rect } from '@shared/appRecon'
-import { deepRect, deepSelectorOf, frameOffset, framesOf } from '../deep'
+import { deepEval, deepRect, deepSelectorOf, frameOffset, framesOf } from '../deep'
 
 /**
  * What the rehearsal draws on, and hears from, the visible browser window: the ring on the next target, a short line at the
@@ -29,6 +29,8 @@ export interface LivePage {
   /** a line of text at the top of the page (null takes it away) */
   banner(text: string | null): Promise<void>
   front(): Promise<void>
+  /** the words a control carries: its text, its names, and what it is set to ('' when it is gone) */
+  describe(selector: string): Promise<string>
   /** looks for what the person did since the last look; with `pick`, pointing is on: hovering outlines, a click chooses */
   watch(pick: boolean): Promise<{ picked?: Picked; active: boolean }>
   stopWatching(): Promise<void>
@@ -105,7 +107,9 @@ export function livePage(page: Page): LivePage {
         const input = e as HTMLInputElement
         // the words on it; what was typed into a box is never used as its name
         const value = e.tagName === 'INPUT' && /^(button|submit|reset)$/i.test(input.type) ? input.value : ''
-        const label = ((e as HTMLElement).innerText || e.getAttribute('aria-label') || e.getAttribute('title') || value || e.getAttribute('placeholder') || input.labels?.[0]?.innerText || e.getAttribute('name') || e.tagName.toLowerCase()).replace(/\s+/g, ' ').trim().slice(0, 70)
+        // a list is called by its name, not by everything it offers
+        const list = e.tagName === 'SELECT'
+        const label = ((list ? '' : (e as HTMLElement).innerText) || e.getAttribute('aria-label') || e.getAttribute('title') || value || e.getAttribute('placeholder') || input.labels?.[0]?.innerText || e.getAttribute('name') || e.tagName.toLowerCase()).replace(/\s+/g, ' ').trim().slice(0, 70)
         const r = e.getBoundingClientRect()
         return { label, x: s.x, y: s.y, fx: r.width ? (s.x - r.left) / r.width : 0.5, fy: r.height ? (s.y - r.top) / r.height : 0.5 }
       })
@@ -146,6 +150,19 @@ export function livePage(page: Page): LivePage {
           document.documentElement.appendChild(d)
         }, text)
         .catch(() => undefined)
+    },
+    async describe(selector) {
+      const words = await deepEval(page, selector, (e) => {
+        const el = e as HTMLElement
+        const input = el as HTMLInputElement
+        // a list says what it is set to, not everything it offers; what was typed into a box is not a name
+        const own = el.tagName === 'SELECT' ? Array.from((el as HTMLSelectElement).selectedOptions).map((o) => o.text).join(' ') : el.tagName === 'TEXTAREA' ? '' : (el.innerText ?? el.textContent ?? '')
+        const set = el.tagName === 'INPUT' && /^(button|submit|reset|radio|checkbox)$/i.test(input.type) && input.value !== 'on' ? input.value : ''
+        const labelled = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).map((id) => (id ? ((el.getRootNode() as Document).getElementById?.(id)?.textContent ?? '') : ''))
+        return [own, set, el.getAttribute('aria-label'), el.getAttribute('title'), el.getAttribute('alt'), ...Array.from(el.querySelectorAll('img[alt]')).map((i) => i.getAttribute('alt')), ...Array.from(input.labels ?? []).map((l) => l.innerText), ...labelled]
+          .filter(Boolean).join(' ').replace(/\s+/g, ' ').trim().slice(0, 300)
+      })
+      return words ?? ''
     },
     async front() {
       await page.bringToFront().catch(() => undefined)

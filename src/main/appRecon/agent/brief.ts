@@ -433,7 +433,6 @@ export function readBriefByRules(input: BriefInput, typedIn?: string): FilmPlan 
   // appears. from the modal, click 2."): every sentence is a step, what should happen, or a heading
   const onlySteps = !!proseRaw && proseRaw.items.filter((i) => i.atoms.length).length >= 2 && units.every((u) => isLeadIn(u) || carriedBy(proseRaw, u) || outcomeOf(proseRaw, u))
   const prose = proseRaw && (proseRaw.items.some((i) => i.goal) || onlySteps) ? proseRaw : null
-  const proseSaid = prose ? saidOf(prose) : []
   const proseOutcomes = prose ? units.filter((u) => outcomeOf(prose, u)) : []
   const isProseUnit = (u: string): boolean => !!prose && (carriedBy(prose, u) || proseOutcomes.includes(u))
   let proseDone = false

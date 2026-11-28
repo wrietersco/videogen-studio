@@ -1,7 +1,7 @@
 import type { Page } from 'puppeteer-core'
 import type { Atom, Step } from '@shared/appRecon'
 import { doClick, doType, nap, stateOf, waitForChange, type Env } from '../actions'
-import { deepRect } from '../deep'
+import { deepEval, deepRect } from '../deep'
 import { doDate, doDrag, doKey } from '../gestures'
 import { hoverText } from '../marks'
 import { chooseNative, matchOption, readChoices } from '../pick'
@@ -10,6 +10,7 @@ import { findElement } from '../resolve'
 import { settle } from '../explore'
 import type { Aim } from '../script'
 import type { Picked } from './live'
+import { namedValue } from './value'
 
 /**
  * "Point": the person showed which thing a step means; the engine performs the step on it itself (so it is done the same
@@ -53,6 +54,25 @@ export async function performPointed(inp: FixInput, atom: Atom | undefined, pick
   if (press && !env.allow!(name)) return no(`Your own rules do not allow pressing "${name}"`)
   if (!(await aim({ selector: p.selector, label: name, press }))) return { ...no(`You chose not to press "${name}"`), declined: true }
 
+  /** sets a real drop-down list to an entry and reads it back */
+  const setList = async (entries: string[], wanted: string): Promise<Fixed> => {
+    const at = matchOption(entries, wanted)
+    if (at < 0) return no(`That list has no entry "${wanted}"`)
+    await chooseNative(page, p.selector, at)
+    await settle(page)
+    const now = await deepEval(page, p.selector, (e) => (e as HTMLSelectElement).selectedIndex)
+    // the page may have moved on because of the choice (the list is gone): that is the choice taking effect
+    if (now !== null && now !== at) return no(`The list did not keep "${wanted}"`)
+    return { steps: [{ kind: 'select', selector: p.selector, label: name, text: wanted, find, focus: 'page' }], did: `Chose "${entries[at]}" in "${name}"`, changed: true }
+  }
+
+  // pointed at a drop-down list for a step that names a value ("choose size L"): that entry is chosen in it
+  const value = atom && atom.action !== 'select' ? namedValue(atom) : null
+  if (value !== null) {
+    const choices = await readChoices(page, p.selector)
+    if (choices.native && matchOption(choices.entries, value) >= 0) return setList(choices.entries, value)
+  }
+
   /** presses exactly where the person pressed (it matters on a chart, a map or a slider) */
   const pressThere = async (count: number): Promise<{ changed: boolean } | null> => {
     const r = await deepRect(page, p.selector, { scroll: true })
@@ -92,18 +112,17 @@ export async function performPointed(inp: FixInput, atom: Atom | undefined, pick
     case 'select': {
       const s = atom as Extract<Atom, { action: 'select' }>
       const choices = await readChoices(page, p.selector)
-      if (choices.native) {
-        const at = matchOption(choices.entries, s.option)
-        if (at < 0) return no(`That list has no entry "${s.option}"`)
-        await chooseNative(page, p.selector, at)
-      } else {
-        if (!(await pressThere(1))) return no('It disappeared before it could be used')
-        // pointed at the drop-down itself: the entry is looked for in what opened. Pointed straight at the entry: done.
+      if (choices.native) return setList(choices.entries, s.option)
+      // a drawn drop-down: pointed straight at the entry, one press chooses it; pointed at the list, the entry is looked for in what opens
+      const onEntry = matchOption([name], s.option) >= 0
+      if (!(await pressThere(1))) return no('It disappeared before it could be used')
+      if (!onEntry) {
         const entry = await findElement(page, { target: s.option, kind: 'click', within: ['suggestion'] }, 2500)
-        if (entry.found) await page.mouse.click(entry.found.rect.x + entry.found.rect.w / 2, entry.found.rect.y + entry.found.rect.h / 2)
+        if (!entry.found) return no(`"${name}" opened, but it has no entry called "${s.option}"`)
+        await page.mouse.click(entry.found.rect.x + entry.found.rect.w / 2, entry.found.rect.y + entry.found.rect.h / 2)
       }
       await settle(page)
-      return { steps: [{ kind: 'select', selector: p.selector, label: name, text: s.option, find, focus: 'page' }], did: `Chose "${s.option}" in "${name}"`, changed: true }
+      return { steps: [{ kind: 'select', selector: p.selector, label: name, text: s.option, find, focus: 'page' }], did: `Chose "${s.option}"${onEntry ? '' : ` in "${name}"`}`, changed: true }
     }
     case 'date': {
       const d = atom as Extract<Atom, { action: 'date' }>

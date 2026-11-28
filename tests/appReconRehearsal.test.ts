@@ -3,6 +3,7 @@ import { canMove, moveStep, rollUp, REHEARSAL_TIMEOUT_MS, type RehearsalBoard, t
 import { Pauser } from '../src/main/appRecon/rehearsal/pauser'
 import { boardFor, judge, rehearseScript, type RehearsalDeps } from '../src/main/appRecon/rehearsal/runner'
 import { realWorldEffect } from '../src/main/appRecon/rehearsal/effects'
+import { carriesValue, namedValue } from '../src/main/appRecon/rehearsal/value'
 import type { LivePage, Picked } from '../src/main/appRecon/rehearsal/live'
 import type { ItemResult, ScriptInput, ScriptOutcome } from '../src/main/appRecon/script'
 import { parseStepScript } from '../src/main/appRecon/stepScript'
@@ -100,11 +101,30 @@ describe('actions with a real effect', () => {
   })
 })
 
+describe('a value a step names', () => {
+  it('has to be on the control used, or on what it shows', () => {
+    expect(carriesValue('L', ['Size'])).toBe(false)
+    expect(carriesValue('L', ['M Size'])).toBe(false)
+    expect(carriesValue('L', ['L Size'])).toBe(true)
+    expect(carriesValue('Red', ['Colour: Black'])).toBe(false)
+    expect(carriesValue('Trail Shell Jacket', ['City Rain Jacket £99'])).toBe(false)
+  })
+  it('is recognised in the forms pages write it', () => {
+    for (const [value, text] of [['Red', 'red'], ['mens cut', 'Men’s cut £20'], ['log in', 'Login'], ['Trail Shell Jacket', 'Trail Shell Jacket Jackets · £129'], ['API reference', '▸ API reference'], ['Remove', 'Remove Trail Shell Jacket'], ['the blue one', 'Blue'], ['Reports button', 'Report'], ['size L', 'L'], ['×', '']]) expect(carriesValue(value, [text]), value).toBe(true)
+  })
+  it('is only asked of actions that name what to press or choose', () => {
+    const atom = (line: string) => parseStepScript(`1. ${line}\n2. click "OK"`)!.items[0].atoms[0]
+    expect(namedValue(atom('choose size `L`'))).toBe('L')
+    expect(namedValue(atom('type "x" in the search box'))).toBeNull()
+    expect(namedValue(atom('scroll down'))).toBeNull()
+  })
+})
+
 // ---------------------------------------------------------------- the run, with a stand-in for the browser
 
 const PICK: Picked = { selector: '#yes', label: 'Yes', x: 10, y: 10, fx: 0.5, fy: 0.5 }
 
-function stage(o: { fails?: string[]; unchanged?: string[]; pick?: boolean; answers?: (p: RehearsalPause) => 'point' | 'doit' | 'continue' | 'skip' | 'approve' | null } = {}) {
+function stage(o: { fails?: string[]; unchanged?: string[]; pick?: boolean; control?: (asked: string) => string | undefined; answers?: (p: RehearsalPause) => 'point' | 'doit' | 'continue' | 'skip' | 'approve' | null } = {}) {
   const performed: string[] = []
   const pauses: RehearsalPause[] = []
   const boards: RehearsalBoard[] = []
@@ -115,6 +135,8 @@ function stage(o: { fails?: string[]; unchanged?: string[]; pick?: boolean; answ
     ring: async () => undefined,
     banner: async () => undefined,
     front: async () => undefined,
+    // the control used carries the words the step named, unless a test says it was something else
+    describe: async () => o.control?.(performed.at(-1)!) ?? performed.at(-1) ?? '',
     watch: async (pick) => ({ active: false, ...(pick && o.pick ? { picked: PICK } : {}) }),
     stopWatching: async () => undefined
   }
@@ -226,6 +248,19 @@ describe('a rehearsal', () => {
     const out = await finish(s.run())
     expect(s.pauses[0]).toMatchObject({ kind: 'problem', status: 'unsure', stepId: 's2' })
     expect(out.board.steps.map((x) => x.status)).toEqual(['done', 'unsure', 'done'])
+  })
+
+  it('does not call it done when the control used does not carry the value named, and Point puts it right', async () => {
+    const steps = () => parseStepScript('1. choose size `L`\n2. click "Reports"')!
+    const control = (asked: string) => (asked === 'L' ? 'Size' : asked)
+    const ignored = stage({ control })
+    const left = await finish(ignored.run(steps()))
+    expect(ignored.pauses[0]).toMatchObject({ kind: 'problem', status: 'unsure', stepId: 's1' })
+    expect(ignored.pauses[0].message).toContain('you asked for "L", but what I used was "Size"')
+    expect(left.board.steps.map((x) => x.status)).toEqual(['unsure', 'done'])
+    const fixed = await finish(stage({ control, pick: true, answers: (p) => (p.mode === 'asking' ? 'point' : null) }).run(steps()))
+    expect(fixed.board.steps.map((x) => x.status)).toEqual(['done', 'done'])
+    expect(fixed.fixes).toMatchObject([{ step: 1, how: 'point' }])
   })
 
   it('asks before a press with a real effect, and does not do it without a yes', async () => {
