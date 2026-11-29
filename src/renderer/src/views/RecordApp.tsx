@@ -14,6 +14,7 @@ import { DecisionPanel, PlanPanel, ReportPanel, autopilotLines } from './PariPan
 import { ReviseBox, RevisionSummary } from './MarketPanels'
 import { RehearsalPanel } from './RehearsalPanel'
 import { nextView, resumedView, startView, type RehearsalView } from '@shared/rehearsalView'
+import type { RehearsalBoard } from '@shared/rehearsal'
 import { brandSourceOf, DEFAULT_CHECKS, DEPTH_LABELS, MAX_EXTRA_URLS, type AppChecks, type BrandSource, type Depth } from '@shared/appRecording'
 
 /**
@@ -106,6 +107,8 @@ interface Live {
   rehearsal?: RehearsalView
   /** the steps were checked first, so the progress shows that stage */
   checked?: boolean
+  /** the check's step list as it last stood (the recording starts a list of its own) */
+  checkBoard?: RehearsalBoard
 }
 
 export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => void }) {
@@ -149,7 +152,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
         return setLive((l) => (l && l.runId === e.runId ? { ...l, decide: e.requests } : l))
       }
       if (e.kind === 'started') setLive({ ...freshLive(e.runId, 'Starting…'), rehearsal: startView(!!e.watch) })
-      else if (e.kind === 'rehearsal' || e.kind === 'rehearsal-pause' || e.kind === 'phase') setLive((l) => (l && l.runId === e.runId && l.rehearsal ? { ...l, rehearsal: nextView(l.rehearsal, e) } : l))
+      else if (e.kind === 'rehearsal' || e.kind === 'rehearsal-pause' || e.kind === 'phase') setLive((l) => (l && l.runId === e.runId && l.rehearsal ? { ...l, rehearsal: nextView(l.rehearsal, e), ...(e.kind === 'rehearsal' && l.rehearsal.phase === 'check' ? { checkBoard: e.board } : {}) } : l))
       else if (e.kind === 'stage') setLive((l) => (l && l.runId === e.runId ? { ...l, stage: e.stage, message: e.message, ...(e.stage === 'check' ? { checked: true } : {}) } : l))
       else if (e.kind === 'log') setLive((l) => (l && l.runId === e.runId ? { ...l, logs: [...l.logs.slice(-40), e.message.trim()] } : l))
       else if (e.kind === 'handoff') setLive((l) => (l && l.runId === e.runId ? { ...l, handoff: e.message } : l))
@@ -773,7 +776,7 @@ function RunPanel({ live, onReopen, onRevise, onClose, onReviewAnswered, onDecid
         </div>
       )}
 
-      {live.plan && <PlanPanel plan={live.plan.plan} capabilities={live.plan.capabilities} checks={live.checks} />}
+      {live.plan && <PlanPanel plan={live.plan.plan} capabilities={live.plan.capabilities} checks={live.checks} board={done?.rehearsal ?? live.checkBoard} leftOut={done?.leftOut} />}
       {live.decide && !done && <DecisionPanel key={live.decide.map((d) => d.id).join('|')} requests={live.decide} onAnswered={onDecided} />}
 
       {live.review && <ReviewPanel beats={live.review.beats} advisory={live.review.advisory} notes={live.review.notes} onAnswered={onReviewAnswered} />}

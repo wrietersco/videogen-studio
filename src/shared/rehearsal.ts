@@ -23,6 +23,10 @@ export interface RehearsalStep extends RehearsalPart {
   n: number
   /** sub-steps (open the menu, pick "Red"), shown collapsed under the step */
   parts: RehearsalPart[]
+  /** the left-over instructions of the brief (FilmPlan.later) this step stands for */
+  tried?: string[]
+  /** such a step the check has not reached yet */
+  untried?: boolean
   /** the person may change this step now: the steps before it are repeated, and it and the ones after it are done again */
   editable?: boolean
 }
@@ -99,16 +103,18 @@ export function moveStep(board: RehearsalBoard, at: { stepId: string; partId?: s
   let found = false
   const steps = board.steps.map((s) => {
     if (s.id !== at.stepId) return s
+    // (once anything of a step moves, the check has reached it)
+    const { untried: _untried, ...reached } = s
     if (!at.partId) {
       found = true
-      return apply(s)
+      return apply(reached)
     }
     const parts = s.parts.map((p) => {
       if (p.id !== at.partId) return p
       found = true
       return apply(p)
     })
-    return { ...s, parts, status: rollUp(parts) }
+    return { ...reached, parts, status: rollUp(parts) }
   })
   if (!found) throw new Error(`There is no rehearsal step ${at.stepId}${at.partId ? `/${at.partId}` : ''}`)
   return { ...board, steps }

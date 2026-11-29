@@ -139,8 +139,9 @@ export function boardFor(items: ScriptItem[]): RehearsalBoard {
     const asks = item.login ? ['Sign in'] : [...item.atoms.map(actionWords), ...item.unread]
     const parts = (asks.length ? asks : [item.goal ?? item.said]).map((a, k) => part(k, a))
     // what the brief reader could not place starts as "not sure": it is tried on the page, and asked about if that fails
-    if (item.unplaced) return { id, n: numberOf(item), asked: item.said, status: 'unsure', did: UNPLACED, parts: parts.map((p) => ({ ...p, status: 'unsure' as const, did: UNPLACED })) }
-    return { id, n: numberOf(item), asked: item.said, status: 'pending', did: '', parts }
+    const tried = item.tried ? { tried: item.tried } : {}
+    if (item.unplaced) return { id, n: numberOf(item), asked: item.said, status: 'unsure', did: UNPLACED, parts: parts.map((p) => ({ ...p, status: 'unsure' as const, did: UNPLACED })), ...tried, untried: true }
+    return { id, n: numberOf(item), asked: item.said, status: 'pending', did: '', parts, ...tried }
   })
   return { steps, finished: false, report: [] }
 }
@@ -164,7 +165,7 @@ export function editedItem(old: ScriptItem, text: string): ScriptItem {
   const said = text.replace(/\s+/g, ' ').trim()
   const made = scriptFromActions([said])?.items[0]
   const item: ScriptItem = made ? { ...made, said } : { n: old.n, said, login: false, atoms: [], notes: [], unread: [said] }
-  return { ...item, n: old.n, ...(old.written !== undefined ? { written: old.written } : { written: undefined }) }
+  return { ...item, n: old.n, ...(old.written !== undefined ? { written: old.written } : { written: undefined }), ...(old.tried ? { tried: old.tried } : {}) }
 }
 
 export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): Promise<RehearsalResult> {

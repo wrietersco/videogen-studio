@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { api } from '../api'
 import type { CapabilityReport, CheckStatus, DecisionAnswer, DecisionRequest, FilmPlan, JobKind, PariReport, Segment, SegmentCheck } from '@shared/agentBrief'
+import type { LeftOut } from '@shared/appRecording'
+import type { RehearsalBoard, StepStatus } from '@shared/rehearsal'
+import { understoodRows } from '@shared/understood'
 
 /** The PARI agent's screens for Record an app: what it understood, what it asks, how each part went, what it could not do. */
 
@@ -12,6 +15,16 @@ export const STATUS: Record<CheckStatus, { label: string; cls: string }> = {
   missed: { label: '✕ Missed', cls: 'bg-coral-soft text-coral' },
   substituted: { label: '↻ Replaced', cls: 'bg-sky-soft text-ink' },
   skipped: { label: '— Skipped', cls: 'bg-ink/5 text-ink/60' }
+}
+
+/** how a step tried on the page went */
+const TRIED: Record<StepStatus, { label: string; cls: string }> = {
+  pending: { label: '· Waiting', cls: 'bg-ink/5 text-ink/60' },
+  running: { label: '▶ Doing it now', cls: 'bg-sky-soft text-ink' },
+  done: STATUS.done,
+  unsure: { label: '⚠ Not sure', cls: 'bg-sunny-soft text-ink' },
+  failed: { label: '✕ Did not work', cls: 'bg-coral-soft text-coral' },
+  skipped: { label: '✕ Skipped', cls: 'bg-coral-soft text-coral' }
 }
 
 function describe(s: Segment): { icon: string; title: string; sub?: string } {
@@ -33,13 +46,28 @@ function musicLine(p: FilmPlan): string {
   return m.description || [m.genre, m.quiet ? 'quiet' : ''].filter(Boolean).join(', ') || 'Music chosen for you'
 }
 
-export function PlanPanel({ plan, capabilities, checks }: { plan: FilmPlan; capabilities: CapabilityReport | null; checks: Record<string, SegmentCheck> }) {
+export function PlanPanel({ plan, capabilities, checks, board, leftOut }: { plan: FilmPlan; capabilities: CapabilityReport | null; checks: Record<string, SegmentCheck>; /** the step list of the check on the page */ board?: RehearsalBoard | null; leftOut?: LeftOut[] }) {
+  const { rows, waiting } = understoodRows(plan, board, leftOut)
   return (
     <div className="mt-4 rounded-xl border-2 border-sky/30 bg-sky-soft/40 px-4 py-3" aria-label="What I understood">
       <div className="text-sm font-bold">🧠 What I understood</div>
       <div className="mt-1 text-sm">{plan.goal}</div>
       <ol className="mt-3 space-y-1.5">
-        {plan.segments.map((s, i) => {
+        {rows.map((row, i) => {
+          if (row.kind === 'tried') {
+            return (
+              <li key={`tried-${row.id}`} className="rounded-lg bg-white px-3 py-2">
+                <div className="flex items-start gap-2 text-sm">
+                  <span className="mt-0.5 text-xs font-black text-ink/40">{i + 1}</span>
+                  <span>🔎</span>
+                  <span className="min-w-0 flex-1 font-semibold">{row.asked}</span>
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${TRIED[row.status].cls}`}>{TRIED[row.status].label}</span>
+                </div>
+                {row.status !== 'done' && row.did && <div className="ml-7 mt-0.5 text-xs text-ink/65">{row.did}</div>}
+              </li>
+            )
+          }
+          const s = row.segment
           const d = describe(s)
           const c = checks[s.id]
           const st = c ? STATUS[c.status] : null
@@ -59,10 +87,10 @@ export function PlanPanel({ plan, capabilities, checks }: { plan: FilmPlan; capa
         })}
       </ol>
       <div className="mt-2 text-xs text-ink/65">🎵 Music: {musicLine(plan)}</div>
-      {!!plan.later?.length && (
+      {!!waiting.length && (
         <div className="mt-3 rounded-lg bg-grape-soft px-3 py-2 text-xs">
           <div className="font-bold">🔎 I will try these on the page while checking your steps:</div>
-          <ul className="mt-1 list-disc space-y-0.5 pl-5">{plan.later.map((u, i) => <li key={i}>{u}</li>)}</ul>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">{waiting.map((u, i) => <li key={i}>{u}</li>)}</ul>
         </div>
       )}
       {plan.unplaced.length > 0 && (

@@ -54,6 +54,8 @@ export interface ScriptItem {
   keyboard?: boolean
   /** an instruction the brief reader could not place: it is tried on the page during the check, where the person can help */
   unplaced?: boolean
+  /** the left-over instructions (FilmPlan.later) this step stands for */
+  tried?: string[]
   /** what the free narrator says for it, in place of the person's own words */
   line?: string
 }
@@ -1299,7 +1301,7 @@ export function withUnplacedSteps(context: string, base: StepScript | null, unpl
     const i = whole.indexOf(squash(s))
     return i < 0 ? Number.MAX_SAFE_INTEGER : i
   }
-  const left = unplaced.map((u) => ({ words: clean(u), key: squash(u) })).filter((u) => u.key)
+  const left = unplaced.map((u) => ({ raw: u, words: clean(u), key: squash(u) })).filter((u) => u.key)
   // a sentence read here that is (part of) a left-over instruction is that instruction, not a step of its own
   const starts = new Map<ScriptItem, string>()
   const items = (base?.items ?? sentenceItems(typed, starts)).filter((i) => base || i.atoms.length > 0 || i.login || !left.some((u) => u.key.includes(squash(i.said)) || squash(i.said).includes(u.key)))
@@ -1310,12 +1312,13 @@ export function withUnplacedSteps(context: string, base: StepScript | null, unpl
     if (covering) {
       // already a step: it only has to be shown as one to check
       if (!covering.login) covering.unplaced = true
+      covering.tried = [...(covering.tried ?? []), u.raw]
       continue
     }
     const place = at(u.words)
     const k = out.findIndex((i) => at(starts.get(i) ?? i.said) > place)
     const goal = u.words.replace(/^(?:(?:and|then|also|next|finally|now|please)[,\s]+)+/i, '')
-    const item: ScriptItem = { n: 0, said: u.words, login: false, atoms: [], notes: [], unread: [], goal, unplaced: true, line: `${cap(goal.replace(/[.\s]+$/, ''))}.`, ...(base?.source === 'list' ? { written: ++top } : {}) }
+    const item: ScriptItem = { n: 0, said: u.words, login: false, atoms: [], notes: [], unread: [], goal, unplaced: true, tried: [u.raw], line: `${cap(goal.replace(/[.\s]+$/, ''))}.`, ...(base?.source === 'list' ? { written: ++top } : {}) }
     out.splice(k < 0 ? out.length : k, 0, item)
   }
   if (!out.length) return base

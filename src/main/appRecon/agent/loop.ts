@@ -61,7 +61,7 @@ async function settle(requests: DecisionRequest[], hooks: PariHooks): Promise<De
 export async function planStage(input: BriefInput, deps: { chat: LLMProvider | null; secrets: string[]; say: (m: string) => void }, hooks: PariHooks): Promise<PlanOutcome> {
   const read = await readBrief(input, deps)
   const later = hooks.stepsLater ? stepsLeftOver(input.context, read) : []
-  const plan = later.length ? { ...read, unplaced: read.unplaced.filter((u) => !later.includes(u)), later } : read
+  const plan = later.length ? { ...read, unplaced: read.unplaced.filter((u) => !later.includes(u)), later, laterAt: placesOf(input.context, read.segments, later) } : read
   if (later.length) deps.say(`To be tried on the page while checking your steps: ${later.map((u) => `"${u}"`).join('; ')}`)
   hooks.emit({ kind: 'pari-plan', plan, capabilities: hooks.capabilities })
   deps.say(`Plan (${plan.source === 'ai' ? 'read by the AI writer' : 'read by rules'}): ${plan.segments.map(describe).join(' → ')}`)
@@ -74,6 +74,19 @@ export async function planStage(input: BriefInput, deps: { chat: LLMProvider | n
   for (const n of applied.notes) deps.say(n)
   if (applied.stop) throw new PariStopped('You chose to stop and reword the brief, so nothing was recorded.')
   return { plan, assignment: applied.assignment, answers, notes: applied.notes }
+}
+
+/** for each left-over instruction, how many of the segments were written before it (where it goes in "What I understood") */
+function placesOf(context: string, segments: Segment[], later: string[]): number[] {
+  const squash = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+  const typed = squash(context)
+  return later.map((u) => {
+    const mine = typed.indexOf(squash(u))
+    return segments.reduce((count, s, i) => {
+      const at = typed.indexOf(squash(s.said).slice(0, 40))
+      return at >= 0 && at < mine ? i + 1 : count
+    }, 0)
+  })
 }
 
 const describe = (s: Segment): string =>

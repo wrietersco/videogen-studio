@@ -15,7 +15,8 @@ import { parseStepScript, withUnplacedSteps } from '../src/main/appRecon/stepScr
 import { withoutProductionSentences } from '../src/main/appRecon/aiMedia'
 import type { DecisionRequest, FilmPlan } from '../src/shared/agentBrief'
 import type { Playbook } from '../src/shared/appRecon'
-import type { RehearsalBoard, RehearsalPause } from '../src/shared/rehearsal'
+import { moveStep, type RehearsalBoard, type RehearsalPause } from '../src/shared/rehearsal'
+import { understoodRows } from '../src/shared/understood'
 
 /**
  * An instruction the brief reader cannot place is not dropped, and nothing is asked about it before the check: it is a
@@ -105,6 +106,40 @@ describe('an instruction that cannot be placed', () => {
     expect(board.steps[1].did).toContain('try it on the page')
   })
 
+  it('joins "What I understood" as a numbered step, with how it went, once the check reaches it', async () => {
+    const plan = (await read(pari({ stepsLater: true }).hooks)).plan
+    const board = boardFor(withUnplacedSteps(withoutProductionSentences(brief(URL_)), null, plan.later!)!.items)
+    const kinds = (u: ReturnType<typeof understoodRows>) => u.rows.map((r) => (r.kind === 'segment' ? r.segment.kind : `tried:${r.status}`))
+    // not reached yet: in the box, not in the list (nor once the step before it is under way)
+    const before = understoodRows(plan, moveStep(board, { stepId: 's1', partId: 's1.1' }, 'running'))
+    expect(before.waiting).toEqual(plan.later)
+    expect(kinds(before)).toEqual(['page'])
+    expect(understoodRows(plan, null).waiting).toEqual(plan.later)
+    // reached: step 2, in the person's words, and nothing left for the box
+    const running = moveStep(board, { stepId: 's2', partId: 's2.1' }, 'running')
+    expect(kinds(understoodRows(plan, running))).toEqual(['page', 'tried:running'])
+    for (const to of ['done', 'unsure', 'failed', 'skipped'] as const) {
+      const u = understoodRows(plan, moveStep(running, { stepId: 's2', partId: 's2.1' }, to, 'why'))
+      expect(u.waiting).toEqual([])
+      expect(kinds(u)).toEqual(['page', `tried:${to}`])
+      expect(u.rows[1]).toMatchObject({ asked: expect.stringContaining('all other perspectives') })
+      // what is shown under it is what happened, not the "not sure yet" words it started with
+      if (to !== 'done') expect(u.rows[1]).toMatchObject({ did: 'why' })
+    }
+    // left out while filming
+    const done = moveStep(running, { stepId: 's2', partId: 's2.1' }, 'done')
+    expect(understoodRows(plan, done, [{ stepId: 's2', n: 2, asked: '', why: 'gone', when: 'filming' }]).rows[1]).toMatchObject({ status: 'skipped', did: 'gone' })
+  })
+
+  it('keeps the place it was written in, before what follows it', async () => {
+    const plan = (await read(pari({ stepsLater: true }).hooks)).plan
+    const second = { ...plan.segments[0], id: 's9' }
+    const board = boardFor(withUnplacedSteps(withoutProductionSentences(brief(URL_)), null, plan.later!)!.items)
+    const running = moveStep(board, { stepId: 's2', partId: 's2.1' }, 'running')
+    expect(plan.laterAt).toEqual([1])
+    expect(understoodRows({ ...plan, segments: [plan.segments[0], second] }, running).rows.map((r) => r.kind)).toEqual(['segment', 'tried', 'segment'])
+  })
+
   it('knows a request to be shown round a menu', () => {
     expect(isNavTour('from the left navigation, briefly tell about all other perspectives we have')).toBe(true)
     expect(isNavTour('show every tab in the top menu')).toBe(true)
@@ -156,7 +191,7 @@ describe.skipIf(!findChrome() || !canShowWindow())('on a real page, with no AI',
       view: { pauser, board: (b) => boards.push(b), pause: (x) => { if (x && !pauses.some((y) => y.id === x.id)) { pauses.push(x); setTimeout(() => answer?.(x, pauser), 50) } } }
     })
     const clicks = (JSON.parse(readFileSync(join(root, name, 'rehearsal', 'playbook.json'), 'utf8')) as Playbook).steps.filter((s) => s.kind === 'click').map((s) => s.label)
-    return { out, pauses, boards, clicks, asked: p.asked }
+    return { out, pauses, boards, clicks, asked: p.asked, plan: p.plans[0] }
   }
 
   it('goes round the left menu for the left-over instruction, saves it, and films it', async () => {
@@ -171,6 +206,11 @@ describe.skipIf(!findChrome() || !canShowWindow())('on a real page, with no AI',
     expect(replay.skipped).toEqual([])
     // once in the check, once on camera
     await vi.waitFor(() => expect(hits).toEqual(['spin', 'shape', 'fold', 'spin', 'shape', 'fold']))
+    // "What I understood": a numbered step of its own once done, and nothing left for the box
+    expect(understoodRows(r.plan, r.boards[0]).waiting).toEqual(r.plan.later)
+    const understood = understoodRows(r.plan, r.out.rehearsal?.board)
+    expect(understood.waiting).toEqual([])
+    expect(understood.rows.at(-1)).toMatchObject({ kind: 'tried', status: 'done', asked: expect.stringContaining('all other perspectives') })
     // told briefly: the entries are named together, in one part of the film
     expect(r.out.plan.beats.some((b) => /ways to look: The shape of the surah, The fold\./.test(b.fallback))).toBe(true)
     expect(r.out.plan.beats).toHaveLength(2)

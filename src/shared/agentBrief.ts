@@ -137,6 +137,8 @@ export interface FilmPlan {
   unplaced: string[]
   /** instructions that could not be placed yet: they are tried on the page while the steps are checked */
   later?: string[]
+  /** for each of `later`: how many of the segments were written before it */
+  laterAt?: number[]
   /** who wrote this plan */
   source: 'ai' | 'rules'
 }
