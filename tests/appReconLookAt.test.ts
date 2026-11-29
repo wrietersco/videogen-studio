@@ -77,7 +77,7 @@ ${filler(900)}
 ${filler(1800)}
 <script>
   setInterval(() => { clock.textContent = new Date().toISOString(); clock2.textContent = String(Date.now()) }, 100)
-  const panel = (t) => '<div style="height:260px;background:#cde"><h2>' + t + '</h2><p>Totals for the quarter are ready to read.</p></div>'
+  const panel = (t) => '<div class="cursor-pointer caret-blue-500" style="height:260px;background:#cde"><h2>' + t + '</h2><p>Totals for the quarter are ready to read.</p></div>'
   show.onclick = () => setTimeout(() => { report.innerHTML = panel('Quarterly report') }, 200)
   here.onclick = () => { near.innerHTML = panel('Right here') }
   nested.onclick = () => { inbox.innerHTML = '<div style="height:120px;background:#fdc">Found inside the box</div>' }

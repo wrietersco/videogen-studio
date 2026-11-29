@@ -78,7 +78,7 @@ function walkPage(compare: boolean): ChangedBlock[] | null {
   const blocks: ChangedBlock[] = []
   const found: Element[] = []
   // things that move by themselves are never a result of the action
-  const restless = /(^|[-_\s])(carousel|swiper|slick|splide|marquee|ticker|spinner|loader|skeleton|shimmer|clock|countdown|timer|caret|cursor)([-_\s]|$)/i
+  const restless = /(^|[-_\s])(carousel|swiper|slick|splide|marquee|ticker|spinner|loader|skeleton|shimmer|clock|countdown|timer)([-_\s]|$)/i
   const short = (t: string) => {
     const s = t.replace(/\s+/g, ' ').trim()
     let h = 5381
