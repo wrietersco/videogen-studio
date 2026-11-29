@@ -26,6 +26,8 @@ const sideIn = (text: string): Side => (/\bleft\b/i.test(text) ? 'left' : /\brig
 
 /** the most entries shown: a film cannot go through an endless list */
 export const MAX_ENTRIES = 16
+/** entries told in one breath (one part of the film): "briefly" is a run through the menu, not a chapter for each entry */
+const PER_PART = 5
 
 export interface MenuEntry {
   selector: string
@@ -87,6 +89,8 @@ export async function navTour(req: { item: ScriptItem; page: Page; log: (m: stri
   if (!entries.length) return { performed, actions, skipped: [{ what: `the goal "${text.slice(0, 90)}"`, why: 'no menu with entries to show was found there', n, said: item.said }] }
   const side = sideIn(text)
   const env = { page, allow: (label: string) => gate.checkClick({ label, kind: 'link' }).allow, log: req.log, pace: 0 }
+  /** the entries that were opened, with what to repeat for each */
+  const shown: Array<{ entry: MenuEntry; atom: Atom; steps: ItemResult['steps']; changed: boolean }> = []
   for (const entry of entries) {
     const miss = (why: string) => skipped.push({ what: `showing "${entry.name}"`, why, n, said: item.said })
     if (!env.allow(entry.name)) { miss('your own rules do not allow pressing it'); continue }
@@ -97,15 +101,25 @@ export async function navTour(req: { item: ScriptItem; page: Page; log: (m: stri
     await nap(300)
     actions++
     const find: FindSpec = { target: entry.name, kind: 'click', within: ['menu'], ...(side ? { region: side } : {}) }
-    const atom: Atom = { action: 'click', label: entry.name, find }
-    const about = entry.about.replace(/[.\s]+$/, '')
-    const line = `${performed.length ? '' : 'The menu offers more ways to look. '}${entry.name}${about ? `: ${about}` : ''}.`
-    performed.push({
-      item: { ...item, goal: undefined, unplaced: undefined, atoms: [atom], unread: [], written: n, line, summary: [`The menu offers "${entry.name}"${about ? `, which it describes as: ${about}` : ''}`] },
-      steps: [{ kind: 'click', selector: entry.selector, label: entry.name, find, focus: 'page' }, { kind: 'wait', intent: 'inspect', label: 'result', focus: 'page', holdMs: 1400 }],
-      areaText: '', picks: [], skipped: [], seen: [], parts: [{ done: true, verified: true, changed: done.changed }], status: 'done'
+    shown.push({
+      entry, changed: done.changed, atom: { action: 'click', label: entry.name, find },
+      steps: [{ kind: 'click', selector: entry.selector, label: entry.name, find, focus: 'page' }, { kind: 'wait', label: 'result', focus: 'page', holdMs: 700 }]
     })
     req.log(`    showed "${entry.name}" from the menu`)
+  }
+  for (let i = 0; i < shown.length; i += PER_PART) {
+    const part = shown.slice(i, i + PER_PART)
+    const names = part.map((p) => p.entry.name).join(', ')
+    performed.push({
+      item: {
+        ...item, goal: undefined, unplaced: undefined, atoms: part.map((p) => p.atom), unread: [], written: n,
+        line: `${i ? 'Then' : 'The menu offers more ways to look:'} ${names}.`,
+        // (for a narrator that writes its own words: what the menu itself says about each)
+        summary: part.map((p) => `The menu offers "${p.entry.name}"${p.entry.about ? `, which it describes as: ${p.entry.about}` : ''}`)
+      },
+      steps: part.flatMap((p) => p.steps), areaText: '', picks: [], skipped: [], seen: [],
+      parts: part.map((p) => ({ done: true, verified: true, changed: p.changed })), status: 'done'
+    })
   }
   return { performed, skipped, actions }
 }

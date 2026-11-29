@@ -171,7 +171,9 @@ describe.skipIf(!findChrome() || !canShowWindow())('on a real page, with no AI',
     expect(replay.skipped).toEqual([])
     // once in the check, once on camera
     await vi.waitFor(() => expect(hits).toEqual(['spin', 'shape', 'fold', 'spin', 'shape', 'fold']))
-    expect(r.out.plan.beats.some((b) => /The shape of the surah: every word as a column/.test(b.fallback))).toBe(true)
+    // told briefly: the entries are named together, in one part of the film
+    expect(r.out.plan.beats.some((b) => /ways to look: The shape of the surah, The fold\./.test(b.fallback))).toBe(true)
+    expect(r.out.plan.beats).toHaveLength(2)
   }, 240000)
 
   it('pauses on it when it cannot be done, and the person’s fix is in the video', async () => {
