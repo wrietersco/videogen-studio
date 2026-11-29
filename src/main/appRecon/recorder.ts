@@ -25,6 +25,7 @@ import { pickByStructure, type PickSpec } from './pageModel'
 import { judgeLogin, type LoginVerdict } from './loginCheck'
 import { isInterstitial } from './explore'
 import { matchLocator, pagePath } from './rehearsal/locator'
+import { bringIntoView, changedSinceNote, decideLook, forgetView, noteView } from './lookAt'
 
 /**
  * Recorder — a screencast of the page, plus a timeline of what was done when.
@@ -40,14 +41,16 @@ const nap = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 /**
  * Let the viewer see the result of what was just done. A filter, a graph or a
  * search draws for a moment, so this waits until the page stops changing (at
- * most 6 seconds); then, when the page itself runs past the screen, it scrolls
- * down through the result and back up. It scrolls the page, never the mouse
- * wheel, so a graph that zooms on the wheel is left exactly as it is.
+ * most 6 seconds). Then, only when what is new or changed since the action
+ * (see `noteView`) is off screen, the view is taken there once and held; it is
+ * never sent back, and a long page is no reason to move. It scrolls the page or
+ * the box holding the result, never the mouse wheel, so a graph that zooms on
+ * the wheel is left exactly as it is.
  */
-export async function inspectView(page: Page, pace: number): Promise<void> {
+export async function inspectView(page: Page, pace: number): Promise<string> {
   if (pace === 0) {
     await nap(250)
-    return
+    return 'looked at the result'
   }
   let last = ''
   let still = 0
@@ -61,20 +64,16 @@ export async function inspectView(page: Page, pace: number): Promise<void> {
       last = now
     }
   }
-  // a step that took the viewer to a part of the page (a scroll, a chart, a panel) is left exactly there: the tour below is only for
-  // a result drawn at the top of the page, and it never ends by sending the page back to the top
-  const y0 = await page.evaluate(() => scrollY).catch(() => 0)
-  const room = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight).catch(() => 0)
-  if (room > 120 && y0 < 40) {
-    const stops = Math.min(4, Math.ceil(room / 300))
-    for (let i = 1; i <= stops; i++) {
-      await page.evaluate((y) => scrollTo({ top: y, behavior: 'smooth' }), (room * i) / stops).catch(() => undefined)
-      await nap(900)
-    }
-    await nap(600)
-    await page.evaluate(() => scrollTo({ top: 0, behavior: 'smooth' })).catch(() => undefined)
-    await nap(700)
-  } else await nap(900)
+  const changed = await changedSinceNote(page)
+  const vp = changed ? await page.evaluate(() => ({ width: innerWidth, height: innerHeight })).catch(() => null) : null
+  const look = changed && vp ? decideLook(changed, vp) : null
+  if (!look?.scroll) {
+    await nap(900)
+    return 'looked at the result'
+  }
+  await bringIntoView(page, look.anchor, look.tall)
+  await nap(2300) // the scroll itself, then about a second and a half on the result
+  return 'moved to the result and looked at it'
 }
 
 export class FrameRecorder {
@@ -582,6 +581,10 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
     for (const c of out.closed) closedAll.push(`${step.id}: ${c}`)
     if (out.did && !out.verified) unverified.push({ step: step.id, label: step.label ?? step.find?.target ?? '', why: out.note ?? `${what}, but the page did not show the effect` })
   }
+  /** the page is noted just before an action, so that the look at the result afterwards knows what the action changed */
+  const note = async (): Promise<void> => {
+    if (pace !== 0) await noteView(page)
+  }
   /** a control found again by the words the person used (or by its address) */
   const targetOf = async (step: Step, kindFallback: 'click' | 'type' = 'click', words?: string): Promise<{ selector: string; label: string; rect: Rect } | null> => {
     const spec = step.find ?? (words ? { target: words, kind: kindFallback } : null)
@@ -678,6 +681,7 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
             if (!fill.allow) return { ok: false, failure: `${step.id}: blocked — ${fill.reason}`, beats, navigations, log, redactionMisses: misses }
           }
           const value = resolve(step.text ?? '')
+          await note()
           const typed = await doType(env, { selector: step.selector!, label: step.label ?? step.find?.target ?? step.selector! }, value, { key: step.replace && step.find ? step.label : undefined, replace: step.replace ?? (step.find ? undefined : true), secret: /\{\{secret:/.test(step.text ?? ''), delay: step.find ? 55 : 70, stepWords: step.label })
           noteOutcome(step, typed, 'typed')
           if (typed.skipped) {
@@ -733,6 +737,7 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
             if (still) break
           }
           if (step.intent === 'login-submit' || step.intent === 'logout') o.gate.openSessionWindow()
+          await note()
           const out = await doClick(env, { selector: step.selector!, label: label || step.label || step.selector! }, { double: step.kind === 'dblclick' || pickVerb === 'dblclick', stepWords: step.label ?? step.find?.target })
           noteOutcome(step, out, 'clicked')
           await page.mouse.move(mouse.x, mouse.y)
@@ -758,6 +763,7 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
           const choices = await readChoices(page, step.selector!)
           await glide(r.x + Math.min(r.w * 0.5, 160), r.y + r.h / 2, 700)
           await sleep(450 * pace)
+          await note()
           if (choices.native) {
             const at = matchOption(choices.entries, step.text)
             if (at < 0 && step.find) { skipStep(step, `the dropdown has no entry called "${step.text}"`); continue }
@@ -781,6 +787,7 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
           await sleep(pace === 0 ? 300 : 900) // the page redraws for the new entry
           lastSel = step.selector
         } else if (step.kind === 'scrollto') {
+          await forgetView(page) // the viewer is taken to a place on purpose, and left there
           // the page travels to the part the person named, the way a hand scrolls, over as long as the explanation of it allows
           const need = (o.beatMinSec?.get(beat) ?? 0) * 1000
           const budget = pace === 0 ? 0 : Math.max(2200, Math.min(6000, need - (Date.now() - startMs) - 1500))
@@ -791,6 +798,7 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
           const found = await locate(step)
           if (found === 'gone') continue
           if (!found) { skipStep(step, `nothing called "${step.label ?? step.find?.target}" was found`); continue }
+          await note()
           const hv = await doHover(env, { selector: step.selector!, label: step.label ?? step.find?.target ?? step.selector! }, async (x, y) => {
             await glide(x, y, 800)
             await sleep(1100 * pace) // the tooltip appears and is read
@@ -826,6 +834,7 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
             else { skipStep(step, res.why ?? 'no such mark was found'); continue }
           }
           if (!chart || !at) { skipStep(step, 'there is no chart on the screen'); continue }
+          await note()
           if (!hover) {
             const verdict = o.gate.checkClick({ label: `${info.colour ?? ''} ${step.find.noun ?? 'mark'} on a chart`.trim(), kind: 'button' })
             if (!verdict.allow) { skipStep(step, `your own rules do not allow it (${verdict.reason})`); continue }
@@ -848,6 +857,7 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
           const j = ((): { keys?: string; repeatUntil?: string } => { try { return JSON.parse(step.text ?? '{}') } catch { return {} } })()
           if (!j.keys) { skipStep(step, 'no key was named'); continue }
           const nav = page.waitForNavigation({ waitUntil: 'load', timeout: 3000 }).catch(() => null)
+          await note()
           const k = await doKey(env, j.keys, j.repeatUntil)
           noteOutcome(step, k, 'pressed')
           await Promise.race([nav, sleep(300)])
@@ -859,6 +869,7 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
           if (!from) { skipStep(step, `"${j.from ?? step.label}" was not found`); continue }
           const ref = j.ref ? await targetOf({ ...step, find: { target: j.ref, kind: 'click' }, selector: undefined }) : null
           const zone = j.to ? (await dropZone(page, j.to))?.found ?? (await targetOf({ ...step, find: { target: j.to, kind: 'click' }, selector: undefined })) ?? (await freeDropArea(page, j.to))?.found ?? null : null
+          await note()
           const d = await doDrag(env, { from: { selector: from.selector, label: from.label }, to: zone ? { selector: zone.selector, label: j.to! } : undefined, ref: ref ? { selector: ref.selector, label: j.ref! } : undefined, position: j.position })
           noteOutcome(step, d, 'dragged')
           if (d.skipped) { skipStep(step, d.skipped.why); continue }
@@ -867,6 +878,7 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
           focusKind = 'target'
         } else if (step.kind === 'slider') {
           const j = ((): { value?: number; min?: number; max?: number } => { try { return JSON.parse(step.text ?? '{}') } catch { return {} } })()
+          await note()
           const sl = await doSlider(env, { selector: step.selector, label: step.label ?? step.find?.target ?? 'slider' }, j)
           noteOutcome(step, sl, 'set')
           if (sl.skipped) { skipStep(step, sl.skipped.why); continue }
@@ -876,6 +888,7 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
         } else if (step.kind === 'date') {
           const j = ((): { date?: string; phrase?: string } => { try { return JSON.parse(step.text ?? '{}') } catch { return {} } })()
           const t = await targetOf(step, 'click')
+          await note()
           const dt = await doDate(env, t ? { selector: t.selector, label: t.label } : null, j.date ?? '', j.phrase ?? j.date ?? '')
           noteOutcome(step, dt, 'chose the date')
           if (dt.skipped) { skipStep(step, dt.skipped.why); continue }
@@ -884,6 +897,7 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
           focusKind = 'target'
         } else if (step.kind === 'scrolluntil') {
           const j = ((): { text?: string; dir?: 'down' | 'up' | 'left' | 'right'; within?: string[] } => { try { return JSON.parse(step.text ?? '{}') } catch { return {} } })()
+          await forgetView(page)
           const su = await doScrollUntil(env, j.text ?? '', { dir: j.dir, within: j.within })
           if (su.skipped) { skipStep(step, su.skipped.why); continue }
           say(step.id, `scrolled until "${j.text}" was on screen`)
@@ -891,11 +905,13 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
           say(step.id, `from now on: ${step.label ?? step.text}`)
         } else if (step.kind === 'press' && step.text) {
           await sleep(200 * pace)
+          await note()
           const nav = page.waitForNavigation({ waitUntil: 'load', timeout: 6000 }).catch(() => null)
           await page.keyboard.press(step.text as 'Enter')
           await Promise.race([nav, sleep(1500)])
           say(step.id, `pressed ${step.text}`)
         } else if (step.kind === 'scroll') {
+          await forgetView(page)
           // turn the wheel over the area the person named, as long as the explanation of it lasts
           const need = (o.beatMinSec?.get(beat) ?? 0) * 1000
           const budget = pace === 0 ? 0 : Math.max(3500, need - (Date.now() - startMs) - 1800)
@@ -903,6 +919,7 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
           say(step.id, `scrolled ${step.text === 'up' ? 'up' : 'down'}${out.moved ? '' : ' (nothing moved)'}`)
         } else if (step.kind === 'reveal') {
           // bring one part of the page into view and stay on it (a section of a tour, a stage of a process)
+          await forgetView(page)
           const r = step.selector ? await rectOf(step.selector) : null
           if (r) {
             await glide(r.x + Math.min(r.w * 0.5, 240), r.y + Math.min(r.h * 0.5, 80), 700)
@@ -913,9 +930,8 @@ export async function runPlaybook(page: Page, playbook: Playbook, o: RunOptions)
             say(step.id, `showed "${step.label ?? step.selector}"`)
           } else say(step.id, `could not find "${step.label ?? step.selector}", so it was not shown`)
         } else if (step.kind === 'wait' && step.intent === 'inspect') {
-          // the result of what was just done: wait for it to finish drawing, then let the viewer see all of it
-          await inspectView(page, pace)
-          say(step.id, 'looked at the result')
+          // the result of what was just done: wait for it to finish drawing, then let the viewer see it
+          say(step.id, await inspectView(page, pace))
         } else if (step.kind === 'wait') {
           await sleep(((step.expect ? 0 : 800) + (step.holdMs ?? 0)) * pace)
         } else if (step.kind === 'handoff' && step.manual && o.saved) {
