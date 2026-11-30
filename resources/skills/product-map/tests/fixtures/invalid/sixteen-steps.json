@@ -1,0 +1,200 @@
+{
+  "schemaVersion": 1,
+  "product": {
+    "name": "Tasklet",
+    "url": "https://tasklet.example.com",
+    "summary": "A tiny to-do list.",
+    "audience": "People with lists.",
+    "logins": [
+      {
+        "id": "login.visitor",
+        "role": "visitor",
+        "description": "Not signed in."
+      },
+      {
+        "id": "login.user",
+        "role": "user",
+        "description": "Signed in."
+      }
+    ]
+  },
+  "areas": [
+    {
+      "id": "area.tasks",
+      "name": "Tasks",
+      "summary": "The list."
+    }
+  ],
+  "pages": [
+    {
+      "id": "page.home",
+      "area": "area.tasks",
+      "name": "Home",
+      "route": "/",
+      "seenBy": [
+        "login.visitor",
+        "login.user"
+      ],
+      "purpose": "The front page.",
+      "controls": [
+        {
+          "id": "ctrl.home.open",
+          "kind": "link",
+          "label": "My tasks",
+          "does": "Opens the list.",
+          "risk": "none",
+          "leadsTo": "page.list"
+        }
+      ]
+    },
+    {
+      "id": "page.list",
+      "area": "area.tasks",
+      "name": "List",
+      "route": "/tasks",
+      "seenBy": [
+        "login.visitor",
+        "login.user"
+      ],
+      "purpose": "All tasks.",
+      "controls": [
+        {
+          "id": "ctrl.list.new",
+          "kind": "field",
+          "label": "New task",
+          "selector": "#new",
+          "does": "The task text.",
+          "risk": "none"
+        },
+        {
+          "id": "ctrl.list.filter",
+          "kind": "select",
+          "label": "Show",
+          "does": "Filters the list.",
+          "risk": "none",
+          "options": [
+            "All",
+            "Done"
+          ]
+        },
+        {
+          "id": "ctrl.list.add",
+          "kind": "button",
+          "label": "Add",
+          "does": "Saves the task.",
+          "risk": "changes-data"
+        },
+        {
+          "id": "ctrl.list.clear",
+          "kind": "button",
+          "label": "Delete all",
+          "does": "Removes every task.",
+          "risk": "destructive"
+        }
+      ]
+    },
+    {
+      "id": "page.account",
+      "area": "area.tasks",
+      "name": "Account",
+      "route": "/account",
+      "seenBy": [
+        "login.user"
+      ],
+      "purpose": "Your account.",
+      "controls": [
+        {
+          "id": "ctrl.account.name",
+          "kind": "field",
+          "label": "Name",
+          "does": "Your name.",
+          "risk": "none"
+        }
+      ]
+    }
+  ],
+  "jobs": [
+    {
+      "id": "job.add-task",
+      "title": "Add a task",
+      "area": "area.tasks",
+      "for": "Everyone",
+      "login": "login.visitor",
+      "priority": 1,
+      "summary": "Add one task to the list.",
+      "showsOff": "It is quick.",
+      "steps": [
+        {
+          "action": "open",
+          "page": "page.home"
+        },
+        {
+          "action": "click",
+          "control": "ctrl.home.open"
+        },
+        {
+          "action": "type",
+          "control": "ctrl.list.new",
+          "text": "Water the plants"
+        },
+        {
+          "action": "click",
+          "control": "ctrl.list.add"
+        },
+        {
+          "action": "scroll",
+          "note": "more"
+        },
+        {
+          "action": "scroll",
+          "note": "more"
+        },
+        {
+          "action": "scroll",
+          "note": "more"
+        },
+        {
+          "action": "scroll",
+          "note": "more"
+        },
+        {
+          "action": "scroll",
+          "note": "more"
+        },
+        {
+          "action": "scroll",
+          "note": "more"
+        },
+        {
+          "action": "scroll",
+          "note": "more"
+        },
+        {
+          "action": "scroll",
+          "note": "more"
+        },
+        {
+          "action": "scroll",
+          "note": "more"
+        },
+        {
+          "action": "scroll",
+          "note": "more"
+        },
+        {
+          "action": "scroll",
+          "note": "more"
+        },
+        {
+          "action": "scroll",
+          "note": "more"
+        }
+      ],
+      "expectedResult": "The new task is in the list."
+    }
+  ],
+  "notes": {
+    "manualMismatches": [],
+    "unsure": []
+  }
+}

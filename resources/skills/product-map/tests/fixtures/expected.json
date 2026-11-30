@@ -1,0 +1,187 @@
+[
+  {
+    "file": "newer-version.json",
+    "path": "schemaVersion",
+    "message": "newer skill"
+  },
+  {
+    "file": "older-version.json",
+    "path": "schemaVersion",
+    "message": "older skill"
+  },
+  {
+    "file": "not-an-object.json",
+    "path": "(top level)",
+    "message": "JSON object"
+  },
+  {
+    "file": "broken.json",
+    "path": "(file)",
+    "message": "not valid JSON"
+  },
+  {
+    "file": "missing-notes.json",
+    "path": "notes",
+    "message": "required"
+  },
+  {
+    "file": "extra-property.json",
+    "path": "pages[0].colour",
+    "message": "not a property"
+  },
+  {
+    "file": "bad-id.json",
+    "path": "areas[1].id",
+    "message": "does not match"
+  },
+  {
+    "file": "bad-kind.json",
+    "path": "pages[1].controls[2].kind",
+    "message": "not one of"
+  },
+  {
+    "file": "bad-risk.json",
+    "path": "pages[1].controls[2].risk",
+    "message": "not one of"
+  },
+  {
+    "file": "bad-action.json",
+    "path": "jobs[0].steps[1].action",
+    "message": "not one of"
+  },
+  {
+    "file": "bad-priority.json",
+    "path": "jobs[0].priority",
+    "message": "not one of"
+  },
+  {
+    "file": "wrong-type.json",
+    "path": "pages[0].seenBy",
+    "message": "must be an array"
+  },
+  {
+    "file": "empty-label.json",
+    "path": "pages[1].controls[0].label",
+    "message": "empty"
+  },
+  {
+    "file": "bad-url.json",
+    "path": "product.url",
+    "message": "does not match"
+  },
+  {
+    "file": "route-other-host.json",
+    "path": "pages[2].route",
+    "message": "does not match"
+  },
+  {
+    "file": "one-step.json",
+    "path": "jobs[0].steps",
+    "message": "at least 2"
+  },
+  {
+    "file": "sixteen-steps.json",
+    "path": "jobs[0].steps",
+    "message": "at most 15"
+  },
+  {
+    "file": "duplicate-id.json",
+    "path": "pages[1].controls[1].id",
+    "message": "already used"
+  },
+  {
+    "file": "unknown-area.json",
+    "path": "pages[2].area",
+    "message": "not found"
+  },
+  {
+    "file": "unknown-seen-by.json",
+    "path": "pages[2].seenBy[1]",
+    "message": "not found"
+  },
+  {
+    "file": "unknown-leads-to.json",
+    "path": "pages[2].controls[0].leadsTo",
+    "message": "not found"
+  },
+  {
+    "file": "unknown-job-area.json",
+    "path": "jobs[0].area",
+    "message": "not found"
+  },
+  {
+    "file": "unknown-job-login.json",
+    "path": "jobs[0].login",
+    "message": "not found"
+  },
+  {
+    "file": "unknown-step-page.json",
+    "path": "jobs[0].steps[0].page",
+    "message": "not found"
+  },
+  {
+    "file": "unknown-control.json",
+    "path": "jobs[0].steps[2].control",
+    "message": "\"ctrl.export\" not found"
+  },
+  {
+    "file": "first-not-open.json",
+    "path": "jobs[0].steps[0].action",
+    "message": "first step"
+  },
+  {
+    "file": "open-without-page.json",
+    "path": "jobs[0].steps[0].page",
+    "message": "needs a page"
+  },
+  {
+    "file": "click-without-control.json",
+    "path": "jobs[0].steps[3].control",
+    "message": "needs a control"
+  },
+  {
+    "file": "upload-without-control.json",
+    "path": "jobs[0].steps[4].control",
+    "message": "needs a control"
+  },
+  {
+    "file": "type-without-text.json",
+    "path": "jobs[0].steps[2].text",
+    "message": "needs text"
+  },
+  {
+    "file": "select-without-option.json",
+    "path": "jobs[0].steps[4].option",
+    "message": "needs an option"
+  },
+  {
+    "file": "press-without-key.json",
+    "path": "jobs[0].steps[4].key",
+    "message": "needs a key"
+  },
+  {
+    "file": "control-before-open.json",
+    "path": "jobs[0].steps[1].control",
+    "message": "has not opened"
+  },
+  {
+    "file": "risky-control.json",
+    "path": "jobs[0].steps[4].control",
+    "message": "destructive"
+  },
+  {
+    "file": "payment-control.json",
+    "path": "jobs[0].steps[3].control",
+    "message": "payment"
+  },
+  {
+    "file": "message-control.json",
+    "path": "jobs[0].steps[3].control",
+    "message": "sends-message"
+  },
+  {
+    "file": "login-cannot-see.json",
+    "path": "jobs[0].steps[4].page",
+    "message": "not in seenBy"
+  }
+]
