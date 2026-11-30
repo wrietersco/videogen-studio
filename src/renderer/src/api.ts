@@ -23,6 +23,8 @@ import type { RehearsalAnswer, RehearsalBoard, RehearsalPause } from '@shared/re
 export type { AppInput, ReviewBeat, ReviewEdits, RunEvent, RunRecord, SavedApp }
 import type { BusinessProfile, MarketEvent, MarketJob, MarketRunRecord, MarketStage, VideoCard } from '@shared/marketing'
 import type { FeedbackEntry, FeedbackMode, FeedbackRating } from '@shared/feedback'
+import type { Workspace, WorkspacePatch, WorkspaceResult, WorkspaceState } from '@shared/workspace'
+export type { Workspace, WorkspacePatch, WorkspaceResult, WorkspaceState }
 export type { BusinessProfile, MarketEvent, MarketJob, MarketRunRecord, MarketStage, VideoCard }
 import type { RefRole, VideoBrief } from '@shared/spec'
 
@@ -349,6 +351,22 @@ declare global {
         inspect: (paths?: string[]) => Promise<InspectResultView[]>
         /** a YouTube link is read by the AI; a video file (path, or a picker) is measured here */
         readVideo: (req: { kind: 'youtube'; url: string } | { kind: 'file'; path?: string }) => Promise<VideoReadView>
+      }
+      /** "Projects" on screen */
+      workspace: {
+        state: () => Promise<WorkspaceState>
+        get: (id: string) => Promise<Workspace | null>
+        setActive: (id: string) => Promise<WorkspaceResult>
+        /** a new project is also the one switched to */
+        create: (name: string) => Promise<WorkspaceResult>
+        rename: (id: string, name: string) => Promise<WorkspaceResult>
+        update: (id: string, patch: WorkspacePatch) => Promise<WorkspaceResult>
+        archive: (id: string) => Promise<WorkspaceResult>
+        restore: (id: string) => Promise<WorkspaceResult>
+        /** the system's folder chooser; null = closed without choosing */
+        pickFolder: (current?: string) => Promise<string | null>
+        revealFolder: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>
+        onChange: (cb: (state: WorkspaceState) => void) => () => void
       }
       brand: {
         list: () => Promise<{ kits: BrandKitView[]; lastUsedId: string }>

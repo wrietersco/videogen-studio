@@ -75,6 +75,8 @@ export interface BusinessProfile {
   notes: string[]
   createdAt: string
   updatedAt: string
+  /** the workspace ("Project" on screen) this business belongs to; absent = Personal */
+  workspaceId?: string
 }
 
 export type RunStatus = 'running' | 'done' | 'failed' | 'cancelled'

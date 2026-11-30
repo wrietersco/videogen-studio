@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join, resolve, sep } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { isBusinessId, isCardId, isMarketRunId, type BusinessProfile, type MarketRunRecord } from '../../shared/marketing'
+import { stampWorkspace } from '../../shared/workspace'
 
 /**
  * Business profiles and their film runs, on this computer.
@@ -17,7 +18,11 @@ import { isBusinessId, isCardId, isMarketRunId, type BusinessProfile, type Marke
 const rid = (prefix: string, n: number) => `${prefix}-${randomBytes(n).toString('hex').slice(0, n * 2)}`
 
 export class MarketingStore {
-  constructor(readonly rootDir: string) {
+  constructor(
+    readonly rootDir: string,
+    /** the workspace new business profiles join */
+    private readonly currentWorkspace?: () => string
+  ) {
     mkdirSync(rootDir, { recursive: true })
   }
 
@@ -48,7 +53,9 @@ export class MarketingStore {
   save(profile: BusinessProfile): BusinessProfile {
     const all = this.list()
     const existing = all.find((p) => p.id === profile.id) ?? all.find((p) => p.domain === profile.domain)
-    const next: BusinessProfile = { ...profile, id: existing?.id ?? profile.id, createdAt: existing?.createdAt ?? profile.createdAt, updatedAt: new Date().toISOString() }
+    const record: BusinessProfile = { ...profile, id: existing?.id ?? profile.id, createdAt: existing?.createdAt ?? profile.createdAt, updatedAt: new Date().toISOString() }
+    // saving a profile again never moves it; only a new one joins the current workspace
+    const next = existing ? { ...record, workspaceId: existing.workspaceId } : stampWorkspace(record, this.currentWorkspace?.())
     mkdirSync(this.dirOf(next.id), { recursive: true })
     writeFileSync(this.file, JSON.stringify([...all.filter((p) => p.id !== next.id), next], null, 2))
     return next

@@ -18,6 +18,9 @@ library/
 /brand/
 /app-recordings/
 
+# projects (workspaces) written by the dev app
+/workspaces/
+
 # Market my business data written by the dev app
 business-profiles/
 

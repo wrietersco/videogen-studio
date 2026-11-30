@@ -153,6 +153,8 @@ export interface GenerateOptions {
   craft?: 'directed' | 'classic'
   /** autopilot's pick of look for the film director (documentary only takes effect with an image engine) */
   lookHint?: 'documentary' | 'infographic'
+  /** the workspace this video joins (absent = the store's current one) */
+  workspaceId?: string
   /** autopilot's reasons, written to the project's activity log */
   autopilotNotes?: string[]
   /** the chosen brand kit: copies its logo into the project folder and returns the brand block (null = unbranded) */
@@ -557,7 +559,7 @@ export class Orchestrator {
 
     // ---------- plan ----------
     emit({ stage: 'plan', status: 'started' })
-    const provisional = this.store.create(opts.prompt, opts.prompt.slice(0, 48))
+    const provisional = this.store.create(opts.prompt, opts.prompt.slice(0, 48), opts.workspaceId)
     const projectId = provisional.id
     this.activeJobId = projectId
     meter.bindProject(this.store.dir(projectId))

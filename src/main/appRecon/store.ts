@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join, resolve, sep } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { isAppId, isRunId, type AppInput, type RunRecord, type SavedApp } from '../../shared/appRecording'
+import { stampWorkspace } from '../../shared/workspace'
 import type { Plan } from './planner'
 
 /**
@@ -24,7 +25,9 @@ const rid = (prefix: string, n: number) => `${prefix}-${randomBytes(n).toString(
 export class AppReconStore {
   constructor(
     readonly rootDir: string,
-    private readonly seal: Sealer
+    private readonly seal: Sealer,
+    /** the workspace new apps join */
+    private readonly currentWorkspace?: () => string
   ) {
     mkdirSync(join(rootDir, 'runs'), { recursive: true })
   }
@@ -86,15 +89,18 @@ export class AppReconStore {
       if (!pass) throw new Error('Enter the password to sign in with')
       secrets[id] = { u: this.seal.enc(user), p: this.seal.enc(pass) }
     }
-    const app: SavedApp = {
+    const record: SavedApp = {
       ...rest,
       id,
       username: input.signIn === 'saved' ? (input.username ?? (secrets[id] ? this.seal.dec(secrets[id].u) : undefined)) : undefined,
       hasPassword: !!secrets[id],
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
-      lastRunAt: existing?.lastRunAt
+      lastRunAt: existing?.lastRunAt,
+      workspaceId: existing?.workspaceId
     }
+    // saving an app again never moves it; only a new one joins the current workspace
+    const app = existing ? record : stampWorkspace(record, this.currentWorkspace?.())
     writeFileSync(this.appsFile, JSON.stringify([...apps.filter((a) => a.id !== id), app], null, 2))
     writeFileSync(this.secretsFile, JSON.stringify(secrets, null, 2))
     return { ...app, hasPlan: existsSync(this.planFile(id)) }

@@ -3,6 +3,7 @@ import { resolve, join, dirname as pathDirname } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import type { VideoSpec } from '@shared/spec'
 import type { ComposeResult } from '../composer'
+import { stampWorkspace } from '../../shared/workspace'
 
 /**
  * Project store — every generated video is a folder on disk:
@@ -20,6 +21,8 @@ export interface ProjectMeta {
   status: 'planning' | 'composed' | 'rendering' | 'done' | 'error' | 'cancelled'
   lastError?: string
   renders: Array<{ file: string; platform: string; createdAt: string }>
+  /** the workspace ("Project" on screen) this video belongs to; absent = Personal */
+  workspaceId?: string
 }
 
 // ---------------- pipeline state (crash-safe resume) ----------------
@@ -58,17 +61,22 @@ const EMPTY_STATE: ProjectState = {
 }
 
 export class ProjectStore {
-  constructor(readonly rootDir: string) {
+  constructor(
+    readonly rootDir: string,
+    /** the workspace new videos join */
+    private readonly currentWorkspace?: () => string
+  ) {
     mkdirSync(rootDir, { recursive: true })
   }
 
-  create(prompt: string, title: string): { id: string; dir: string } {
+  /** `workspaceId`: the one current when the person asked, for jobs that take a while to get here */
+  create(prompt: string, title: string, workspaceId?: string): { id: string; dir: string } {
     const id = `${slug(title).slice(0, 32) || 'video'}-${Date.now().toString(36)}-${randomUUID().slice(0, 4)}`
     const dir = this.dir(id)
     mkdirSync(join(dir, 'assets', 'vendor'), { recursive: true })
     mkdirSync(join(dir, 'assets', 'fonts'), { recursive: true })
     mkdirSync(join(dir, 'renders'), { recursive: true })
-    this.writeMeta(id, {
+    const meta: ProjectMeta = {
       id,
       title,
       createdAt: now(),
@@ -76,7 +84,8 @@ export class ProjectStore {
       prompt,
       status: 'planning',
       renders: []
-    })
+    }
+    this.writeMeta(id, stampWorkspace(meta, workspaceId ?? this.currentWorkspace?.()))
     return { id, dir }
   }
 

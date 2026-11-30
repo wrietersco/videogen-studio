@@ -1,5 +1,6 @@
 import type { ProviderId } from './providers/types'
 import { DEFAULT_ROLES, type ProviderRole, type RoleRouting } from '@shared/providerRoles'
+import { PERSONAL_WORKSPACE_ID } from '@shared/workspace'
 
 /** every secret the app can hold: chat providers plus media/stock services */
 export type KeyId = ProviderId | 'elevenlabs' | 'pexels' | 'pixabay'
@@ -19,6 +20,8 @@ export interface MediaSettings {
 
 /** App settings shape (main process). Keys live encrypted on disk. */
 export interface Settings {
+  /** the workspace ("Project" on screen) the person is working in; remembered between sessions */
+  activeWorkspaceId?: string
   provider: ProviderId
   /** per-provider model ids; keys are provider ids plus sub-keys like 'openai-image' */
   models: Record<string, string>
@@ -50,6 +53,7 @@ export const DEFAULT_MEDIA: MediaSettings = {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  activeWorkspaceId: PERSONAL_WORKSPACE_ID,
   provider: 'mock',
   models: {},
   roles: Object.fromEntries(Object.entries(DEFAULT_ROLES).map(([p, r]) => [p, [...r]])) as typeof DEFAULT_ROLES,

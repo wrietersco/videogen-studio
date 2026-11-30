@@ -2,13 +2,18 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { join, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { EditRecord, FootageClip, FootageProject, FootageSummary } from '../../shared/footage'
+import { stampWorkspace } from '../../shared/workspace'
 
 /**
  * footage/<id>/{project.json, frames/, edits/}. Only this folder is ever
  * written or deleted — the person's own video folders are read-only to us.
  */
 export class FootageStore {
-  constructor(readonly rootDir: string) {
+  constructor(
+    readonly rootDir: string,
+    /** the workspace new footage projects join */
+    private readonly currentWorkspace?: () => string
+  ) {
     mkdirSync(rootDir, { recursive: true })
   }
 
@@ -30,7 +35,10 @@ export class FootageStore {
   create(name: string, folders: string[]): FootageProject {
     const id = `${slug(name).slice(0, 28) || 'footage'}-${Date.now().toString(36)}-${randomUUID().slice(0, 4)}`
     const now = new Date().toISOString()
-    const project: FootageProject = { id, name: name.trim().slice(0, 80) || 'My footage', createdAt: now, updatedAt: now, folders: dedupe(folders), clips: [], edits: [] }
+    const project: FootageProject = stampWorkspace<FootageProject>(
+      { id, name: name.trim().slice(0, 80) || 'My footage', createdAt: now, updatedAt: now, folders: dedupe(folders), clips: [], edits: [] },
+      this.currentWorkspace?.()
+    )
     mkdirSync(join(this.dir(id), 'frames'), { recursive: true })
     mkdirSync(join(this.dir(id), 'edits'), { recursive: true })
     this.write(project)
@@ -72,6 +80,7 @@ export class FootageStore {
       if (!p) continue
       out.push({
         id: p.id,
+        workspaceId: p.workspaceId,
         name: p.name,
         updatedAt: p.updatedAt,
         folders: p.folders,

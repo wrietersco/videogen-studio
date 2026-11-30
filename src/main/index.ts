@@ -24,7 +24,9 @@ import { applyAutopilot, decide, decideCreative, honorShape } from './autopilot'
 import { enhancePrompt, type EnhanceRequest } from './promptEnhancer'
 import { PromptTemplateStore, type TemplateInput } from './store/promptTemplates'
 import { ensureBrowser } from './rendererService/hyperframes'
-import { projectsDir, appRoot, libraryDir, builtinPackDir, footageDir, brandDir, appReconDir, marketingDir } from './paths'
+import { projectsDir, appRoot, libraryDir, builtinPackDir, footageDir, brandDir, appReconDir, marketingDir, workspacesDir } from './paths'
+import { WorkspaceStore } from './workspace/store'
+import { activeWorkspace, registerWorkspaceIpc } from './workspace/ipc'
 import { AppReconStore } from './appRecon/store'
 import { MarketingStore } from './marketing/store'
 import type { GeminiProvider } from './providers/gemini'
@@ -57,7 +59,10 @@ import { setClipCap } from './director/director'
 // custom protocols must be declared before 'ready'
 registerAssetScheme()
 
-const store = new ProjectStore(projectsDir)
+const workspaces = new WorkspaceStore(workspacesDir)
+/** the workspace new work joins (settings are read when asked, after they have loaded) */
+const currentWorkspace = (): string => activeWorkspace(workspaces, settings.activeWorkspaceId)
+const store = new ProjectStore(projectsDir, currentWorkspace)
 /** what erased videos cost (totals only), so spending still adds up after a deletion */
 const spendLedger = new SpendLedgerStore(join(app.getPath('userData'), 'spend-ledger.json'))
 const library = new AssetLibrary(libraryDir, builtinPackDir, () => settings.sharing)
@@ -87,9 +92,9 @@ const media = new MediaRouter({
   autoImageProvider: () => providerRegistry.imageProvider(),
   onDecision: (projectId, message) => { if (store.readMeta(projectId)) store.appendEvent(projectId, `media · ${message}`) }
 })
-const footageStore = new FootageStore(footageDir)
-const appReconStore = new AppReconStore(appReconDir, { enc: (s) => encryptKey(s), dec: (s) => decryptKey(s) })
-const marketingStore = new MarketingStore(marketingDir)
+const footageStore = new FootageStore(footageDir, currentWorkspace)
+const appReconStore = new AppReconStore(appReconDir, { enc: (s) => encryptKey(s), dec: (s) => decryptKey(s) }, currentWorkspace)
+const marketingStore = new MarketingStore(marketingDir, currentWorkspace)
 /** what the person thought of finished videos — every mode, kept beyond the videos themselves */
 const feedbackStore = new FeedbackStore(join(app.getPath('userData'), 'feedback.json'))
 const footage = new FootageService({
@@ -495,6 +500,8 @@ async function startGenerate(opts: GenRequest, tap?: (ev: Record<string, unknown
     const error = isometricReviewProblem(coder, vision)
     if (error) return { ok: false, error }
   }
+  // the workspace current at the click: the person may switch while the video is being planned
+  const workspaceId = currentWorkspace()
   const projectKey = newProjectKey()
   const title = opts.prompt.slice(0, 120)
   const gate = jobGate(null)
@@ -529,6 +536,7 @@ async function startGenerate(opts: GenRequest, tap?: (ev: Record<string, unknown
         if (pilot) run.settings = applyAutopilot(base, pilot)
         return await run.orch.generate({
           ...opts,
+          workspaceId,
           ...(creative ? { platform: creative.platform, styleHint: creative.styleHint, durationHintSec: creative.durationHintSec } : {}),
           quality: settings.quality,
           gpu: settings.allowGpu,
@@ -955,6 +963,17 @@ if (headlessFile) {
     registerIpc()
     registerAssetIpc({ library, router: media, key: keyOf, isBusy: busyNow })
     registerBrandIpc(brands)
+    registerWorkspaceIpc({
+      store: workspaces,
+      remembered: () => settings.activeWorkspaceId,
+      remember: (id) => {
+        settings.activeWorkspaceId = id
+        effective.activeWorkspaceId = id
+        saveSettings()
+      },
+      emit,
+      window: () => win
+    })
     registerReferenceIpc()
     registerFootageIpc({
       store: footageStore,

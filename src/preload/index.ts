@@ -221,6 +221,24 @@ const api = {
     inspect: (paths?: string[]) => ipcRenderer.invoke('refs:inspect', paths),
     readVideo: (req: unknown) => ipcRenderer.invoke('refs:readVideo', req)
   },
+  /** "Projects" on screen */
+  workspace: {
+    state: () => ipcRenderer.invoke('workspace:state'),
+    get: (id: string) => ipcRenderer.invoke('workspace:get', id),
+    setActive: (id: string) => ipcRenderer.invoke('workspace:setActive', id),
+    create: (name: string) => ipcRenderer.invoke('workspace:create', name),
+    rename: (id: string, name: string) => ipcRenderer.invoke('workspace:rename', id, name),
+    update: (id: string, patch: unknown) => ipcRenderer.invoke('workspace:update', id, patch),
+    archive: (id: string) => ipcRenderer.invoke('workspace:archive', id),
+    restore: (id: string) => ipcRenderer.invoke('workspace:restore', id),
+    pickFolder: (current?: string) => ipcRenderer.invoke('workspace:pickFolder', current),
+    revealFolder: (id: string) => ipcRenderer.invoke('workspace:revealFolder', id),
+    onChange: (cb: (state: unknown) => void) => {
+      const listener = (_e: unknown, payload: unknown) => cb(payload)
+      ipcRenderer.on('workspace:changed', listener)
+      return () => ipcRenderer.removeListener('workspace:changed', listener)
+    }
+  },
   brand: {
     list: () => ipcRenderer.invoke('brand:list'),
     create: (name: string) => ipcRenderer.invoke('brand:create', name),

@@ -87,6 +87,8 @@ export interface SavedApp extends Omit<AppInput, 'password'> {
   createdAt: string
   updatedAt: string
   lastRunAt?: string
+  /** the workspace ("Project" on screen) this app belongs to; absent = Personal */
+  workspaceId?: string
 }
 
 export type RunStatus = 'running' | 'done' | 'failed' | 'cancelled'

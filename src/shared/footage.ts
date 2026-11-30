@@ -122,6 +122,8 @@ export interface FootageProject {
   brief?: FootageBrief
   /** ask = the agent puts its questions to the person; autopilot = it decides and reports */
   agentMode?: AgentMode
+  /** the workspace ("Project" on screen) this belongs to; absent = Personal */
+  workspaceId?: string
 }
 
 /** the person's standing instructions for one footage project */
@@ -137,6 +139,7 @@ export interface FootageBrief {
 }
 
 export interface FootageSummary {
+  workspaceId?: string
   id: string
   name: string
   updatedAt: string
