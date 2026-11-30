@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { loadMapFile, loadedMap } from '../src/main/appRecon/productMap/importer'
 import { AppReconStore } from '../src/main/appRecon/store'
 import { parseStepScript } from '../src/main/appRecon/stepScript'
+import { accountFor, readBriefByRules } from '../src/main/appRecon/agent/brief'
 import { parseProductMap, type ProductMap } from '../src/shared/productMap'
 import { isPublicLogin, jobToFlow, mapToFlows, summarizeMap } from '../src/shared/productMapFlows'
 import { validateApp } from '../src/shared/appRecording'
@@ -65,8 +66,18 @@ describe('jobs become draft flows', () => {
       const script = parseStepScript(f.input.context)
       expect(script, f.input.name).not.toBeNull()
       expect(script!.items.every((i) => i.unread.length === 0), f.input.name).toBe(true)
+      // what the engine really runs: not one sentence of the brief may be left over as an instruction it cannot place
+      const plan = accountFor(f.input.context, readBriefByRules({ context: f.input.context, mode: 'walkthrough' } as never))
+      expect(plan.unplaced, f.input.name).toEqual([])
       expect(f.dropped).toEqual([])
     }
+  })
+  it('what the video should make clear is one last "explain" step, so nothing else in the brief reads as a step', () => {
+    const first = mapToFlows(sample(), opts)[0]
+    const lines = first.input.context.split('\n')
+    expect(lines[0]).toBe('Create a video on "Find a book in seconds".')
+    expect(lines.at(-1)).toBe('3. explain that search that filters while you type; Every book the library owns, searchable by anyone')
+    expect(parseStepScript(first.input.context)!.items.at(-1)!.explain).toBeTruthy()
   })
   it('a signed-in job starts with the engine’s own sign-in step and asks the person to sign in', () => {
     const flows = mapToFlows(sample(), opts)
@@ -85,6 +96,11 @@ describe('jobs become draft flows', () => {
     const map = sample()
     const job = { ...map.jobs[0], steps: [...map.jobs[0].steps, { action: 'click' as const, control: 'ctrl.nowhere' }] }
     expect(jobToFlow(map, job, opts).dropped).toEqual(['click ctrl.nowhere'])
+  })
+  it('leaves a "wait" out: the engine waits for the page itself, and a wait it cannot check would be skipped and reported', () => {
+    const first = mapToFlows(sample(), opts)[0]
+    expect(first.input.context).not.toMatch(/wait/i)
+    expect(first.dropped).toEqual([])
   })
   it('knows a public login from a signed-in one', () => {
     expect(isPublicLogin({ role: 'visitor', description: '' })).toBe(true)

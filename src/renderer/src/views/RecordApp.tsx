@@ -293,7 +293,10 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
   }
 
   const make = async () => {
-    const app = await save()
+    // a flow nobody has changed is recorded as it is: making a video from a draft does not count as editing it
+    const saved = apps.find((x) => x.id === formRef.current.id)
+    const unchanged = !!saved && JSON.stringify(toInput(formRef.current)) === JSON.stringify(toInput(fromApp(saved)))
+    const app = unchanged ? saved : await save()
     if (!app) return
     setLive(null)
     const r = await api.appRec.start(app.id, { reuse: reuse && !!app.hasPlan, watch })

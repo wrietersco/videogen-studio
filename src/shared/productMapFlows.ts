@@ -60,7 +60,7 @@ export function pageUrl(base: string, page: ProductPage): string | null {
 
 const NOUN: Partial<Record<ProductControl['kind'], string>> = { tab: 'tab', button: 'button', link: 'link', menu: 'menu', toggle: 'toggle', field: 'field', select: 'dropdown' }
 
-/** the steps the engine reads, as words: `click the "Ontology" tab`, `type "psychology" in the "Search" field` */
+/** the steps the engine reads, as words: `click the "Ontology" tab`, `type "psychology" in the "Search" field`; '' for a step that needs no line (a wait), null for one that cannot be written */
 export function stepLine(step: ProductStep, map: ProductMap, controls: Map<string, ProductControl>, pages: Map<string, ProductPage>): string | null {
   const q = (s: string) => `"${s.replace(/"/g, "'")}"`
   const control = step.control ? controls.get(step.control) : undefined
@@ -84,7 +84,8 @@ export function stepLine(step: ProductStep, map: ProductMap, controls: Map<strin
     case 'press':
       return step.key ? `press ${step.key}` : null
     case 'wait':
-      return step.for ? `wait for ${step.for.replace(/[.\s]+$/, '')}` : 'wait a moment'
+      // the engine already waits for the page to settle after every action, and a "wait for <words>" it cannot check would only be skipped and reported
+      return ''
     case 'scroll':
       return 'scroll down'
     case 'upload':
@@ -132,16 +133,15 @@ export function jobToFlow(map: ProductMap, job: ProductJob, o: DraftOptions): Dr
   if (login && !isPublicLogin(login)) lines.push('log into the app')
   for (const s of steps) {
     const line = stepLine(s, map, controls, pages)
+    if (line === '') continue
     if (line) lines.push(line)
     else dropped.push(`${s.action}${s.control ? ` ${s.control}` : ''}${s.page ? ` ${s.page}` : ''}`)
   }
-  const notes = [
-    job.showsOff ? `Make clear: ${job.showsOff}` : '',
-    ...(job.narrationHints ?? []).map((h) => h.trim()),
-    job.expectedResult ? `At the end: ${job.expectedResult}` : ''
-  ].filter(Boolean)
-  const head = [job.title.replace(/[.\s]+$/, '') + '.', job.summary].filter(Boolean).join(' ')
-  const context = [head, '', ...lines.map((l, i) => `${i + 1}. ${l}`), ...(notes.length ? ['', `Notes for the narration (information only): ${notes.join(' ')}`] : [])].join('\n').slice(0, 20000)
+  // What the video should make clear goes in as one last "explain" step: the engine reads that as something to SAY, so it adds no click.
+  // Free sentences anywhere else in the brief would be read as steps it could not place, and each would stop the rehearsal.
+  const clip = (t: string) => t.replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '')
+  const say = [job.showsOff, ...(job.narrationHints ?? [])].map(clip).filter(Boolean).join('; ').slice(0, 600)
+  const context = [`Create a video on "${job.title.replace(/"/g, "'")}".`, '', ...lines.map((l, i) => `${i + 1}. ${l}`), ...(say ? [`${lines.length + 1}. explain that ${say.charAt(0).toLowerCase()}${say.slice(1)}`] : [])].join('\n').slice(0, 20000)
   const input: AppInput = {
     name: job.title.slice(0, 80),
     url,
