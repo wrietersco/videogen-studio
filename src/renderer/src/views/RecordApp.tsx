@@ -1,6 +1,7 @@
 import { ProjectLabel, activeOf, useWorkspaces } from '../components/workspace'
 import { CopyChoice, SavedTo, useCopyChoice } from '../components/OutputFolder'
 import { FlowList } from '../components/FlowList'
+import { SkillCard } from '../components/SkillCard'
 import { ImportMapDialog } from '../components/ImportMapDialog'
 import { STATUS_MARK, flowStatus, latestDoneRuns } from '@shared/flows'
 import { inWorkspace } from '@shared/workspace'
@@ -404,6 +405,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
         </aside>
 
         <main className="min-w-0 flex-1 overflow-y-auto pb-16 pr-1" aria-label="Flow details">
+        <SkillCard projectName={ws?.workspaces.find((w) => w.id === ws.activeId)?.name ?? ''} url={form.url.trim()} hasFlows={flows.length > 0} disabled={running} onImport={() => setImporting(true)} />
         {notice && <div className="mb-3 flex items-center gap-2 rounded-xl bg-mint-soft px-3 py-2 text-sm font-semibold">✅ {notice}<button onClick={() => setNotice(null)} aria-label="Dismiss" className="ml-auto text-ink/40">✕</button></div>}
         <div className="flex flex-wrap items-center gap-3">
           <div className="min-w-0 flex-1">

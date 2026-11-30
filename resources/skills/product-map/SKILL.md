@@ -1,5 +1,6 @@
 ---
 name: product-map
+version: 1
 description: Make a product map for VideoGen from an app's source code. Use when asked to "make a product map for VideoGen", "map this app for VideoGen", "update the product map", or for /product-map. Writes product-map/<app>.product-map.json (areas, pages, controls, and ready-made video jobs) and checks it.
 ---
 

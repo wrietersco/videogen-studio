@@ -164,6 +164,10 @@ const api = {
     move: (ids: string[], workspaceId: string) => ipcRenderer.invoke('apprec:move', ids, workspaceId),
     mapOpen: (testPath?: string) => ipcRenderer.invoke('apprec:mapOpen', testPath),
     mapLive: (token: string, opts?: { login?: string; signInFrom?: string }) => ipcRenderer.invoke('apprec:mapLive', token, opts),
+    skillInfo: () => ipcRenderer.invoke('apprec:skillInfo'),
+    skillInstall: (replace?: boolean) => ipcRenderer.invoke('apprec:skillInstall', replace),
+    skillZip: (testPath?: string) => ipcRenderer.invoke('apprec:skillZip', testPath),
+    skillPrompt: (o: { projectName?: string; url?: string }) => ipcRenderer.invoke('apprec:skillPrompt', o),
     mapLiveCancel: () => ipcRenderer.invoke('apprec:mapLiveCancel'),
     mapImport: (token: string, opts?: { jobIds?: string[]; signInFrom?: string }) => ipcRenderer.invoke('apprec:mapImport', token, opts),
     onMapEvent: (cb: (event: unknown) => void) => {

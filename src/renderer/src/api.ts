@@ -23,6 +23,12 @@ import type { LiveReport } from '../../main/appRecon/productMap/liveMatch'
 import type { AppInput, ReviewBeat, ReviewEdits, RunEvent, RunRecord, SavedApp } from '@shared/appRecording'
 import type { DecisionAnswer, PariEvent } from '@shared/agentBrief'
 import type { RehearsalAnswer, RehearsalBoard, RehearsalPause } from '@shared/rehearsal'
+/** what installing the product-map skill for Claude Code found or did */
+export type SkillInstall =
+  | { status: 'installed'; path: string; version: number | null }
+  | { status: 'identical'; path: string; version: number | null }
+  | { status: 'needs-replace'; path: string; installedVersion: number | null; version: number | null }
+  | { status: 'replaced'; path: string; version: number | null; backup: string }
 export type MapLoad = { ok: true; token: string; fileName: string; summary: MapSummary; warnings: ProductMapIssue[] } | { ok: false; cancelled?: true; fileName: string; errors: ProductMapIssue[]; warnings: ProductMapIssue[] }
 export type { AppInput, ReviewBeat, ReviewEdits, RunEvent, RunRecord, SavedApp }
 import type { BusinessProfile, MarketEvent, MarketJob, MarketRunRecord, MarketStage, VideoCard } from '@shared/marketing'
@@ -298,6 +304,12 @@ declare global {
         /** pick a product map (.json) and check it; `testPath` is only honoured when the app runs with test hooks */
         mapOpen: (testPath?: string) => Promise<MapLoad>
         mapLive: (token: string, opts?: { login?: string; signInFrom?: string }) => Promise<{ ok: true; report: LiveReport; signedIn: boolean; login: string | null } | { ok: false; error: string }>
+        /** the product-map skill VideoGen hands out: its version and whether Claude Code already has it */
+        skillInfo: () => Promise<{ ok: true; version: number | null; files: number; installed: SkillInstall } | { ok: false; error: string }>
+        skillInstall: (replace?: boolean) => Promise<{ ok: true; result: SkillInstall } | { ok: false; error: string }>
+        /** save the Codex zip; `testPath` is only honoured when the app runs with test hooks */
+        skillZip: (testPath?: string) => Promise<{ ok: true; path: string; version: number | null } | { ok: false; cancelled?: boolean; error: string }>
+        skillPrompt: (o: { projectName?: string; url?: string }) => Promise<{ ok: true; chars: number; text?: string } | { ok: false; error: string }>
         mapLiveCancel: () => Promise<boolean>
         mapImport: (token: string, opts?: { jobIds?: string[]; signInFrom?: string }) => Promise<{ ok: true; created: number; updated: number; skipped: Array<{ name: string; why: string }>; dropped: Array<{ name: string; steps: string[] }> } | { ok: false; error: string }>
         onMapEvent: (cb: (event: { kind: 'page'; token: string; index: number; total: number; name: string; status: string }) => void) => () => void

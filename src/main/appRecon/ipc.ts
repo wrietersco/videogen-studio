@@ -10,6 +10,7 @@ import { brandSourceOf, isAppId, isRunId, validateApp, type RecordingRevision, t
 import type { PlatformId } from '../../shared/spec'
 import { PERSONAL_WORKSPACE_ID, isWorkspaceId, workspaceOf, type Workspace } from '../../shared/workspace'
 import { mapToFlows } from '../../shared/productMapFlows'
+import { registerSkillIpc } from './productMap/skillIpc'
 import { liveCheckMap, loadMapFile, loadedMap } from './productMap/importer'
 import type { LLMProvider, SpeechProvider } from '../providers/types'
 import type { Deliver } from '../workspace/output'
@@ -88,6 +89,7 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
   let current: { runId: string; appId: string; abort: AbortController; handoff?: () => void; review?: (edits: ReviewEdits | null) => void; decide?: (answers: DecisionAnswer[] | null) => void; control: { takeover: boolean }; rehearsal?: { pauser: Pauser; board: RehearsalBoard | null; pause: RehearsalPause | null; phase: 'check' | 'record'; watch: boolean } } | null = null
   const fail = (err: unknown) => ({ ok: false as const, error: String((err as Error)?.message ?? err) })
   const send = (e: RunEvent) => d.emit('apprec:event', e)
+  registerSkillIpc({ window: d.window })
   const notify = (title: string, body: string) => {
     try {
       if (Notification.isSupported()) new Notification({ title, body }).show()
