@@ -29,8 +29,11 @@ const when = (iso?: string): string => (iso ? new Date(iso).toLocaleString([], {
 function LinkBadge({ row }: { row: OutputFileRow }) {
   if (row.link === 'linked') return <span className="rounded-full bg-mint-soft px-2 py-0.5 text-[11px] font-bold text-ink">✓ linked</span>
   if (row.link === 'added') return <span className="rounded-full bg-ink/5 px-2 py-0.5 text-[11px] font-bold text-ink/60">added by you</span>
-  return <span className="rounded-full bg-coral/10 px-2 py-0.5 text-[11px] font-bold text-coral">missing</span>
+  return null // a missing copy is shown once, as the "Missing — locate it?" link
 }
+
+/** whether the project's folder is gone or its drive is not there (nothing can be opened) */
+export const folderUnusable = (l: OutputListing | null): boolean => !!l && (l.state === 'no-drive' || l.state === 'no-folder' || l.state === 'not-a-folder')
 
 /** the Projects screen's folder section: each subfolder with what is really in it */
 export function OutputFolderPanel({ workspaceId, folder }: { workspaceId: string; folder?: string }) {
@@ -38,7 +41,7 @@ export function OutputFolderPanel({ workspaceId, folder }: { workspaceId: string
   const [tool, setTool] = useState<OutputTool>('create')
   const [error, setError] = useState('')
   if (!folder) return null
-  const problem = listing && (listing.state === 'no-drive' || listing.state === 'no-folder' || listing.state === 'not-a-folder')
+  const problem = folderUnusable(listing)
   const tab = listing?.tools.find((t) => t.tool === tool)
   const missing = listing?.tools.reduce((n, t) => n + t.files.filter((f) => f.link === 'missing').length, 0) ?? 0
 
@@ -61,7 +64,7 @@ export function OutputFolderPanel({ workspaceId, folder }: { workspaceId: string
 
   return (
     <div data-testid="output-panel" className="mt-4">
-      {problem && (
+      {problem && listing && (
         <div data-testid="output-warning" className="rounded-xl border-2 border-coral/30 bg-coral/5 px-4 py-3 text-[13px]">
           <div className="font-bold text-coral">⚠️ {listing.message}</div>
           <p className="mt-1 text-ink/65">Your videos are safe in the app. New ones are kept there and are not copied anywhere else until the folder is back.</p>
@@ -103,8 +106,8 @@ export function OutputFolderPanel({ workspaceId, folder }: { workspaceId: string
                 <span className="text-xs text-ink/50">{when(f.modifiedAt)}</span>
                 <LinkBadge row={f} />
                 {f.link === 'missing' && (
-                  <button data-testid="locate-copy" onClick={() => void locate(f)} className="text-xs font-bold text-grape underline">
-                    Missing, locate it?
+                  <button data-testid="locate-copy" onClick={() => void locate(f)} className="rounded-full bg-coral/10 px-2.5 py-0.5 text-[11px] font-bold text-coral underline">
+                    Missing — locate it?
                   </button>
                 )}
               </div>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { OutputFolderPanel } from '../components/OutputFolder'
+import { folderUnusable, OutputFolderPanel, useOutputListing } from '../components/OutputFolder'
 import { api, type Workspace, type WorkspacePatch } from '../api'
 import { PERSONAL_WORKSPACE_ID, recentFirst, WORKSPACE_LIMITS } from '@shared/workspace'
 import { useWorkspaces } from '../components/workspace'
@@ -133,6 +133,7 @@ function ProjectSettings({ project, inUse }: { project: Workspace; inUse: boolea
   const [nameError, setNameError] = useState('')
   const [error, setError] = useState('')
   const [folderError, setFolderError] = useState('')
+  const { listing: folderListing } = useOutputListing(project.id, project.outputDir)
   const waiting = useRef<WorkspacePatch>({})
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -324,9 +325,11 @@ function ProjectSettings({ project, inUse }: { project: Workspace; inUse: boolea
           </button>
           {project.outputDir && (
             <>
-              <button data-testid="show-folder" onClick={() => void showFolder()} className="btn-ghost">
-                Show in Explorer
-              </button>
+              {!folderUnusable(folderListing) && (
+                <button data-testid="show-folder" onClick={() => void showFolder()} className="btn-ghost">
+                  Show in Explorer
+                </button>
+              )}
               <button data-testid="clear-folder" onClick={() => void setFolder(null)} className="btn-ghost">
                 Clear
               </button>
