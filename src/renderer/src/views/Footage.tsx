@@ -1,3 +1,4 @@
+import { ProjectLabel } from '../components/workspace'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useInsider } from '../components/Account'
 import { VideoFeedback } from '../components/VideoFeedback'
@@ -104,6 +105,7 @@ function ProjectList({ projects, onOpen, onChanged }: { projects: FootageSummary
   return (
     <div className="page-bg h-full overflow-y-auto">
       <div className="px-8 pb-16 pt-8">
+        <ProjectLabel className="mb-3" />
         <h1 className="text-3xl font-black tracking-tight">
           <span className="float inline-block">🎬</span> Edit my footage
         </h1>

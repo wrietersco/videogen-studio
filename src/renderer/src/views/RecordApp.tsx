@@ -1,3 +1,4 @@
+import { ProjectLabel } from '../components/workspace'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PariEvent } from '@shared/agentBrief'
 import { api, type AppInput, type ReviewBeat, type RunEvent, type RunRecord, type SavedApp } from '../api'
@@ -259,6 +260,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
   return (
     <div className="page-bg h-full overflow-y-auto">
       <div className="mx-auto max-w-4xl px-8 pb-20 pt-8">
+        <ProjectLabel className="mb-3" />
         <h1 className="text-3xl font-black tracking-tight">
           <span className="float inline-block">🖥️</span> Record an app
         </h1>

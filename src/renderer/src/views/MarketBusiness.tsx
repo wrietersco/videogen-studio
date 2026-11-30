@@ -1,3 +1,4 @@
+import { ProjectLabel } from '../components/workspace'
 import { useEffect, useRef, useState } from 'react'
 import { api, type BusinessProfile, type MarketEvent, type MarketJob, type MarketRunRecord, type MarketStage, type VideoCard } from '../api'
 import { Section } from '../components/ui'
@@ -168,6 +169,7 @@ export default function MarketBusiness({ onOpenSettings }: { onOpenSettings: () 
   return (
     <div className="page-bg h-full overflow-y-auto">
       <div className="mx-auto max-w-4xl px-8 pb-20 pt-8">
+        <ProjectLabel className="mb-3" />
         <h1 className="text-3xl font-black tracking-tight">
           <span className="float inline-block">📣</span> Market my business
         </h1>

@@ -8,11 +8,13 @@ import Assets from './views/Assets'
 import Footage from './views/Footage'
 import RecordApp from './views/RecordApp'
 import MarketBusiness from './views/MarketBusiness'
+import Projects from './views/Projects'
+import ProjectSwitcher from './components/ProjectSwitcher'
 import Updater from './components/Updater'
 import { PlanBadge, useAccount } from './components/Account'
 import { AccountGate } from './components/Welcome'
 
-type Tab = 'studio' | 'footage' | 'apps' | 'market' | 'library' | 'assets' | 'editor' | 'settings'
+type Tab = 'studio' | 'footage' | 'apps' | 'market' | 'library' | 'assets' | 'editor' | 'settings' | 'projects'
 
 /** Editor isn't a top-level tab any more — it opens from a video ("Change a scene") and lights up My videos. */
 const TABS: Array<{ id: Tab; label: string; icon: string; tip: string; on: string }> = [
@@ -44,6 +46,8 @@ export default function App() {
       return !c
     })
   const [editorProjectId, setEditorProjectId] = useState<string | null>(null)
+  /** the project "Manage projects" opens on (absent = the one in use) */
+  const [projectToManage, setProjectToManage] = useState<string | undefined>(undefined)
   const [account, setAccount] = useAccount()
   const [skipped, setSkipped] = useState(() => {
     try {
@@ -70,6 +74,11 @@ export default function App() {
   const openEditor = (id?: string) => {
     setEditorProjectId(id ?? null)
     setTab('editor')
+  }
+
+  const openProjects = (id?: string) => {
+    setProjectToManage(id)
+    setTab('projects')
   }
 
   const activeTab = tab === 'editor' ? 'library' : tab
@@ -137,8 +146,9 @@ export default function App() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-      {/* window bar: drag area + controls */}
-      <div className="titlebar-drag flex h-9 shrink-0 items-stretch justify-end">
+      {/* window bar: project switcher, drag area, controls */}
+      <div className="titlebar-drag flex h-11 shrink-0 items-stretch justify-between">
+        <div className="flex min-w-0 items-center pl-4">{!gate && <ProjectSwitcher onManage={openProjects} />}</div>
         <div className="titlebar-nothing flex items-stretch">
           {/* window controls — Windows style, full-height hit targets */}
           <div className="flex items-stretch">
@@ -190,6 +200,7 @@ export default function App() {
           />
         )}
         {!gate && tab === 'assets' && <Assets />}
+        {!gate && tab === 'projects' && <Projects initialId={projectToManage} />}
         {!gate && tab === 'settings' && <Settings />}
       </div>
       </div>

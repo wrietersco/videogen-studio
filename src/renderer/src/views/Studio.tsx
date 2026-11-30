@@ -1,3 +1,4 @@
+import { ProjectLabel } from '../components/workspace'
 import { useEffect, useRef, useState } from 'react'
 import { api, type EnhancedPrompt, type JobEvent, type JobInfo, type PipelineEvent, type PlatformId, type PromptTemplate, type StyleFamily } from '../api'
 import { ActivityFeed } from '../components/ActivityFeed'
@@ -308,6 +309,7 @@ export default function Studio({ onOpenEditor, onOpenSettings }: { onOpenEditor:
       {/* main surface */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="px-8 pb-16 pt-8">
+          <ProjectLabel className="mb-3" />
           <h1 className="text-3xl font-black tracking-tight">
             <span className="float inline-block">✨</span> What should we make today?
           </h1>
