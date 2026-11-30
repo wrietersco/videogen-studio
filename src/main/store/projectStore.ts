@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { VideoSpec } from '@shared/spec'
 import type { ComposeResult } from '../composer'
 import { stampWorkspace } from '../../shared/workspace'
+import type { OutputCopy } from '../../shared/output'
 
 /**
  * Project store — every generated video is a folder on disk:
@@ -20,7 +21,7 @@ export interface ProjectMeta {
   platform?: string
   status: 'planning' | 'composed' | 'rendering' | 'done' | 'error' | 'cancelled'
   lastError?: string
-  renders: Array<{ file: string; platform: string; createdAt: string }>
+  renders: Array<{ file: string; platform: string; createdAt: string; /** the copy made in the project's output folder (or why it could not be made) */ copy?: import('../../shared/output').OutputCopy }>
   /** the workspace ("Project" on screen) this video belongs to; absent = Personal */
   workspaceId?: string
 }
@@ -229,6 +230,29 @@ export class ProjectStore {
     if (!meta) return
     meta.renders.push({ file, platform, createdAt: now() })
     this.writeMeta(id, meta)
+  }
+
+  /** set by the app: copies a finished render into its project's output folder (never throws, never moves) */
+  copier?: (meta: ProjectMeta, file: string, log: (line: string) => void) => Promise<OutputCopy | undefined>
+
+  /** `addRender`, then the copy into the project's folder; the copy (or why there is none) is written on the render */
+  async addRenderCopied(id: string, file: string, platform: string): Promise<OutputCopy | undefined> {
+    this.addRender(id, file, platform)
+    try {
+      const meta = this.readMeta(id)
+      if (!meta || !this.copier) return undefined
+      const copy = await this.copier(meta, file, (line) => this.appendEvent(id, line))
+      if (!copy) return undefined
+      const fresh = this.readMeta(id)
+      const render = fresh && [...fresh.renders].reverse().find((r) => r.file === file)
+      if (fresh && render) {
+        render.copy = copy
+        this.writeMeta(id, fresh)
+      }
+      return copy
+    } catch {
+      return undefined
+    }
   }
 }
 

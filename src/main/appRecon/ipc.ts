@@ -1,4 +1,5 @@
 import { BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron'
+import type { OutputService } from '../workspace/outputIpc'
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { canShowWindow, findChrome } from './browser'
 import { openSignInWindow, type SignInWindow } from './signInWindow'
@@ -11,6 +12,7 @@ import { PERSONAL_WORKSPACE_ID, isWorkspaceId, workspaceOf, type Workspace } fro
 import { mapToFlows } from '../../shared/productMapFlows'
 import { liveCheckMap, loadMapFile, loadedMap } from './productMap/importer'
 import type { LLMProvider, SpeechProvider } from '../providers/types'
+import type { Deliver } from '../workspace/output'
 import { applyReviewEdits, reviewBeats } from './planner'
 import { readPreviousRecording, readRecordingRecord } from './recordingRecord'
 import { describeVideo, platformOf } from './description'
@@ -27,6 +29,10 @@ import type { GeminiProvider } from '../providers/gemini'
 
 export interface AppReconIpcDeps {
   store: AppReconStore
+  /** copies a finished video into its project's output folder (never throws) */
+  deliver?: Deliver
+  /** remember a record's copies in the project folder; the result sends them to the Recycle Bin once the record is deleted */
+  claimCopies?: OutputService['claim']
   emit: (channel: string, payload: unknown) => void
   window: () => BrowserWindow | null
   /** the app runs one heavy job at a time (shared with video generation and footage) */
@@ -516,6 +522,8 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
         }
         if (out.video) d.store.savePlan(id, out.keep ?? out.plan)
         record.notes = [...record.notes, ...(out.brandNotes ?? []), ...(out.mediaNotes ?? []), ...styleNotes]
+        const copy = out.video ? await d.deliver?.({ tool: 'record', workspaceId: app.workspaceId, title: app.name, video: out.video, log: (message) => send({ kind: 'log', runId: rec.id, message }) }) : undefined
+        if (copy) record.copy = copy
         d.store.saveRun(record)
         send({ kind: 'done', runId: rec.id, run: record })
         notify('Your app video is ready', app.name)
@@ -611,6 +619,8 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
             editable: true,
             revision: revisionOf(request, 'footage', edit.source, out)
           }
+          const copy = out.video ? await d.deliver?.({ tool: 'record', workspaceId: app.workspaceId, title: app.name, video: out.video, log: (message) => send({ kind: 'log', runId: rec.id, message }) }) : undefined
+          if (copy) record.copy = copy
           d.store.saveRun(record)
           send({ kind: 'done', runId: rec.id, run: record })
           notify('Your changed video is ready', app.name)
@@ -731,17 +741,19 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
   ipcMain.handle('apprec:runUsage', (_e, runId: unknown) => (isRunId(runId) ? readProjectUsage(d.store.runDir(runId)) : { runs: [], totalUsd: 0, savedUsd: 0 }))
 
   /** erase one recording from this PC: its video, notes, playbook and receipts; only the cost stays in the totals */
-  ipcMain.handle('apprec:removeRun', (_e, runId: unknown) => {
+  ipcMain.handle('apprec:removeRun', async (_e, runId: unknown, removeCopy?: unknown) => {
     if (!isRunId(runId)) return fail('Invalid recording')
     if (current?.runId === runId) return fail('This recording is still being made. Stop it first.')
     try {
       const dir = d.store.runDir(runId)
       if (!existsSync(join(dir, 'run.json'))) return fail('This recording is already gone')
       const usage = readProjectUsage(dir)
+      const release = d.claimCopies?.('record', runId)
       rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
       if (existsSync(dir)) return fail('Some files are still in use. Close any player showing this video and try again.')
       d.forgetRun?.(runId, usage)
-      return { ok: true as const }
+      const gone = await release?.(removeCopy !== false)
+      return { ok: true as const, ...(gone?.error ? { copyError: gone.error } : {}), ...(gone?.trashed ? { trashed: gone.trashed } : {}) }
     } catch (err) {
       return fail(err)
     }

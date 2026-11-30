@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { CopyChoice, SavedTo, useCopyChoice } from '../components/OutputFolder'
 import { api, type ProjectMeta } from '../api'
 import { VideoFeedback } from '../components/VideoFeedback'
 import { EmptyState } from '../components/ui'
@@ -10,6 +11,7 @@ export default function Library({ onOpenEditor }: { onOpenEditor: (id?: string) 
   const [projects, setProjects] = useState<ProjectMeta[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  const copyChoice = useCopyChoice('create', confirmDelete)
   const [rerendering, setRerendering] = useState<{ id: string; pct: number } | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const insider = useInsider()
@@ -57,9 +59,9 @@ export default function Library({ onOpenEditor }: { onOpenEditor: (id?: string) 
   }, [toast])
 
   const remove = async (id: string) => {
-    const res = await api.deleteProject(id)
+    const res = await api.deleteProject(id, copyChoice.copies ? copyChoice.remove : false)
     if (!res.ok) setToast(res.error ?? 'Could not delete the video')
-    else setToast('🗑 Deleted — the video and all its files are gone from this computer')
+    else setToast(res.copyError ? `🗑 Deleted — but ${res.copyError}` : res.trashed ? '🗑 Deleted — the video is gone from this computer, and its copy is in the Recycle Bin' : '🗑 Deleted — the video and all its files are gone from this computer')
     setConfirmDelete(null)
     refresh()
   }
@@ -156,6 +158,11 @@ export default function Library({ onOpenEditor }: { onOpenEditor: (id?: string) 
                     </div>
                   )}
 
+                  {(() => {
+                    const saved = [...p.renders].reverse().find((r) => r.copy)?.copy
+                    return saved ? <div className="mt-2"><SavedTo copy={saved} /></div> : null
+                  })()}
+
                   <CostToggle projectId={p.id} />
 
                   {play && (
@@ -216,7 +223,8 @@ export default function Library({ onOpenEditor }: { onOpenEditor: (id?: string) 
                       🔁
                     </button>
                     {confirmDelete === p.id ? (
-                      <span className="ml-auto flex items-center gap-1">
+                      <span className="ml-auto flex flex-wrap items-center justify-end gap-1">
+                        <CopyChoice choice={copyChoice} />
                         <button onClick={() => remove(p.id)} title="Removes the video, its scenes, pictures, voice and music made for it, and its history from this computer. Only its cost stays in your totals." className="rounded-xl bg-coral px-2.5 py-1.5 text-xs font-bold text-white">
                           Delete everything
                         </button>

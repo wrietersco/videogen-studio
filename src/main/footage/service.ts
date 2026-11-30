@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import type { OutputCopy } from '../../shared/output'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { planDuration, type EditPlan, type EditRecord, type FootageClip, type FootageEvent, type FootagePariEvent, type FootagePariReport, type FootageProject, type PlanRequest, type PlanResult, type UnderstandEstimate } from '../../shared/footage'
@@ -18,6 +19,8 @@ import { planRouting, applyRoutingDecision, type CandidateModel } from './agent/
 
 export interface FootageDeps {
   store: FootageStore
+  /** copies a finished edit into its project's output folder; never throws, never moves */
+  copyFinished?: (project: FootageProject, edit: EditRecord, log: (line: string) => void) => Promise<OutputCopy | undefined>
   provider: () => LLMProvider
   /** the provider that watches clip frames (image processing); defaults to the writing provider */
   visionProvider?: () => LLMProvider
@@ -452,6 +455,13 @@ export class FootageService {
         onProgress
       })
       const edit: EditRecord = { id: randomUUID().slice(0, 8), title: plan.title, createdAt: new Date().toISOString(), prompt, shape: plan.shape, durationSec: out.durationSec || planDuration(plan), file: out.file }
+      // the copy in the project's folder is made first, so the record is written once with it
+      try {
+        const copy = await this.d.copyFinished?.(p, edit, (line) => onProgress(100, line))
+        if (copy) edit.copy = copy
+      } catch {
+        /* a copy never fails an edit */
+      }
       this.d.store.addEdit(projectId, edit)
       return edit
     } catch (err) {

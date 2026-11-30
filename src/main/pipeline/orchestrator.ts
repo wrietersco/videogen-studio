@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import type { OutputCopy } from '../../shared/output'
 import { VideoSpec } from '@shared/spec'
 import type { SpecBrand, VideoBrief } from '@shared/spec'
 import { applyBrand } from '@shared/brand'
@@ -211,11 +212,11 @@ export type PipelineEvent =
   | { stage: 'revise'; status: 'done'; sceneId: string; sceneIndex: number }
   | { stage: 'render'; status: 'started' }
   | { stage: 'render'; status: 'progress'; pct: number }
-  | { stage: 'render'; status: 'done'; output: string; wallSec: number }
+  | { stage: 'render'; status: 'done'; output: string; wallSec: number; copy?: OutputCopy }
   | { stage: 'render'; status: 'failed'; error: string }
   | { stage: 'pipeline'; status: 'failed'; error: string }
   | { stage: 'pipeline'; status: 'cancelled' }
-  | { stage: 'done'; projectId: string; output: string }
+  | { stage: 'done'; projectId: string; output: string; copy?: OutputCopy }
 
 export interface GenerateResult {
   projectId: string
@@ -388,10 +389,10 @@ export class Orchestrator {
       opts.onEvent?.({ stage: 'render', status: 'failed', error: result.error ?? 'unknown' })
       throw new Error(`Render failed: ${result.error}`)
     }
-    this.store.addRender(projectId, result.output, spec.platform)
+    const copy = await this.store.addRenderCopied(projectId, result.output, spec.platform)
     this.store.setStatus(projectId, 'done')
     this.track(projectId, 'render', 'done', `${(result.durationSec ?? 0).toFixed(1)}s wall`)
-    opts.onEvent?.({ stage: 'render', status: 'done', output: result.output, wallSec: result.durationSec ?? 0 })
+    opts.onEvent?.({ stage: 'render', status: 'done', output: result.output, wallSec: result.durationSec ?? 0, ...(copy ? { copy } : {}) })
     return result.output
   }
 
@@ -1351,11 +1352,11 @@ export class Orchestrator {
     )
     if (this.cancelled) return this.abort(projectId, emit)
     if (result.ok && result.output) {
-      this.store.addRender(projectId, result.output, platform)
+      const copy = await this.store.addRenderCopied(projectId, result.output, platform)
       this.store.setStatus(projectId, 'done')
       this.track(projectId, 'render', 'done', `${(result.durationSec ?? 0).toFixed(1)}s wall`)
-      emit({ stage: 'render', status: 'done', output: result.output, wallSec: result.durationSec ?? 0 })
-      emit({ stage: 'done', projectId, output: result.output })
+      emit({ stage: 'render', status: 'done', output: result.output, wallSec: result.durationSec ?? 0, ...(copy ? { copy } : {}) })
+      emit({ stage: 'done', projectId, output: result.output, ...(copy ? { copy } : {}) })
       return { projectId, spec, output: result.output, qa }
     }
     this.store.setStatus(projectId, 'error', result.error)

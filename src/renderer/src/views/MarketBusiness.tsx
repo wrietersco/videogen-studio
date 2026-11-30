@@ -1,4 +1,5 @@
 import { ProjectLabel } from '../components/workspace'
+import { confirmDelete, SavedTo } from '../components/OutputFolder'
 import { useEffect, useRef, useState } from 'react'
 import { api, type BusinessProfile, type MarketEvent, type MarketJob, type MarketRunRecord, type MarketStage, type VideoCard } from '../api'
 import { Section } from '../components/ui'
@@ -395,9 +396,11 @@ export default function MarketBusiness({ onOpenSettings }: { onOpenSettings: () 
                             <button onClick={() => void api.market.reveal(r.id)} className="btn-ghost !px-3 !py-1 !text-xs">📂 Show</button>
                             <button
                               onClick={async () => {
-                                if (!window.confirm('Delete this film and its working files?')) return
-                                const del = await api.market.removeRun(r.id)
+                                const ask = await confirmDelete('market', r.id, 'Delete this film and its working files?')
+                                if (!ask.yes) return
+                                const del = await api.market.removeRun(r.id, ask.removeCopy)
                                 if (!del.ok) setError(del.error ?? 'It could not be deleted')
+                                else if (del.copyError) setError(`The film is deleted, but ${del.copyError}`)
                                 else void refresh()
                               }}
                               className="btn-ghost !px-3 !py-1 !text-xs !text-coral"
@@ -406,6 +409,7 @@ export default function MarketBusiness({ onOpenSettings }: { onOpenSettings: () 
                             </button>
                           </span>
                         )}
+                        {r.status === 'done' && r.copy && <div className="w-full"><SavedTo copy={r.copy} /></div>}
                         {r.parentRunId && <span className="text-xs text-ink/45">✏️ changed from an earlier film</span>}
                         {r.error && <span className="w-full text-xs text-coral">{r.error}</span>}
                         {r.revision && (

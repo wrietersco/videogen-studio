@@ -1,4 +1,6 @@
 import { BrowserWindow, ipcMain, Notification, shell } from 'electron'
+import type { OutputService } from '../workspace/outputIpc'
+import type { Deliver } from '../workspace/output'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
@@ -26,6 +28,10 @@ import type { MarketingStore } from './store'
 
 export interface MarketingIpcDeps {
   store: MarketingStore
+  /** copies a finished film into its project's output folder (never throws) */
+  deliver?: Deliver
+  /** remember a record's copies in the project folder; the result sends them to the Recycle Bin once the record is deleted */
+  claimCopies?: OutputService['claim']
   emit: (channel: string, payload: unknown) => void
   window: () => BrowserWindow | null
   /** the app runs one heavy job at a time (shared with video generation and footage) */
@@ -279,6 +285,8 @@ export function registerMarketingIpc(d: MarketingIpcDeps): void {
       try {
         const out = useAi ? await d.aiJob(`mk-${rec.id}`, `${profile.name} — ${card.title}`, make) : await make()
         record = { ...rec, status: 'done', finishedAt: new Date().toISOString(), video: out.file, durationSec: out.durationSec, notes: out.notes, shortfalls }
+        const copy = await d.deliver?.({ tool: 'market', workspaceId: profile.workspaceId, title: card.title || profile.name, video: out.file, log: say })
+        if (copy) record.copy = copy
         card.video = out.file
         card.runId = rec.id
         d.store.save(profile)
@@ -358,6 +366,8 @@ export function registerMarketingIpc(d: MarketingIpcDeps): void {
       try {
         const { out, report, revision } = useAi ? await d.aiJob(`mk-${rec.id}`, `${profile.name} — ${card.title} (changed)`, make) : await make()
         record = { ...rec, status: 'done', finishedAt: new Date().toISOString(), video: out.file, durationSec: out.durationSec, notes: out.notes, shortfalls: report.shortfalls, revision: { request: revision.request, changed: revision.changed, kept: revision.kept, cannot: revision.cannot } }
+        const copy = await d.deliver?.({ tool: 'market', workspaceId: profile.workspaceId, title: card.title || profile.name, video: out.file, log: say })
+        if (copy) record.copy = copy
         const c = profile.cards.find((x) => x.id === parent.cardId)
         if (c) {
           c.video = out.file
@@ -453,13 +463,14 @@ export function registerMarketingIpc(d: MarketingIpcDeps): void {
   ipcMain.handle('market:runUsage', (_e, runId: unknown) => (isMarketRunId(runId) ? readProjectUsage(d.store.runDir(runId)) : { runs: [], totalUsd: 0, savedUsd: 0 }))
 
   /** erase one film from this PC; only the cost stays in the totals */
-  ipcMain.handle('market:removeRun', (_e, runId: unknown) => {
+  ipcMain.handle('market:removeRun', async (_e, runId: unknown, removeCopy?: unknown) => {
     if (!isMarketRunId(runId)) return fail('Invalid film')
     if (current?.runId === runId) return fail('This film is still being made. Stop it first.')
     try {
       const dir = d.store.runDir(runId)
       if (!existsSync(join(dir, 'run.json'))) return fail('This film is already gone')
       const usage: ProjectUsage = readProjectUsage(dir)
+      const release = d.claimCopies?.('market', runId)
       rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 })
       if (existsSync(dir)) return fail('Some files are still in use. Close any player showing this video and try again.')
       // the card that pointed at the film lets go of it
@@ -468,7 +479,8 @@ export function registerMarketingIpc(d: MarketingIpcDeps): void {
         for (const c of p.cards) if (c.runId === runId) { c.runId = undefined; c.video = undefined; changed = true }
         if (changed) d.store.save(p)
       }
-      return { ok: true as const, usage }
+      const gone = await release?.(removeCopy !== false)
+      return { ok: true as const, usage, ...(gone?.error ? { copyError: gone.error } : {}), ...(gone?.trashed ? { trashed: gone.trashed } : {}) }
     } catch (err) {
       return fail(err)
     }

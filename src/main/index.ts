@@ -27,6 +27,9 @@ import { ensureBrowser } from './rendererService/hyperframes'
 import { projectsDir, appRoot, libraryDir, builtinPackDir, footageDir, brandDir, appReconDir, marketingDir, workspacesDir } from './paths'
 import { WorkspaceStore } from './workspace/store'
 import { activeWorkspace, registerWorkspaceIpc } from './workspace/ipc'
+import { copyFinished, type Deliver } from './workspace/output'
+import { registerOutputIpc, type OutputService } from './workspace/outputIpc'
+import { outputRecords } from './workspace/outputRecords'
 import { AppReconStore } from './appRecon/store'
 import { MarketingStore } from './marketing/store'
 import type { GeminiProvider } from './providers/gemini'
@@ -63,6 +66,14 @@ const workspaces = new WorkspaceStore(workspacesDir)
 /** the workspace new work joins (settings are read when asked, after they have loaded) */
 const currentWorkspace = (): string => activeWorkspace(workspaces, settings.activeWorkspaceId)
 const store = new ProjectStore(projectsDir, currentWorkspace)
+/** finished videos are copied into their project's output folder (never throws; no folder means no copy) */
+const deliver: Deliver = async (input) => {
+  const copy = await copyFinished({ ...input, workspaces })
+  outputService?.retarget()
+  return copy
+}
+let outputService: OutputService | null = null
+store.copier = (meta, file, log) => deliver({ tool: 'create', workspaceId: meta.workspaceId, title: meta.title, video: file, log })
 /** what erased videos cost (totals only), so spending still adds up after a deletion */
 const spendLedger = new SpendLedgerStore(join(app.getPath('userData'), 'spend-ledger.json'))
 const library = new AssetLibrary(libraryDir, builtinPackDir, () => settings.sharing)
@@ -99,6 +110,7 @@ const marketingStore = new MarketingStore(marketingDir, currentWorkspace)
 const feedbackStore = new FeedbackStore(join(app.getPath('userData'), 'feedback.json'))
 const footage = new FootageService({
   store: footageStore,
+  copyFinished: (project, edit, log) => deliver({ tool: 'footage', workspaceId: project.workspaceId, title: edit.title || project.name, video: edit.file, log }),
   provider: () => providerRegistry.forRole('text') ?? providerRegistry.active(),
   /** every provider with a key, so the footage routing can hop to the nearest capable model on another one */
   providers: () => (['openai', 'anthropic', 'gemini', 'deepseek'] as const).filter((id) => providerRegistry.hasKey(id)).map((id) => providerRegistry.get(id)),
@@ -812,11 +824,15 @@ function registerIpc(): void {
 
   ipcMain.handle('project:state', (_e, id: string) => store.readState(id))
 
-  ipcMain.handle('project:delete', (_e, id: string) => {
+  ipcMain.handle('project:delete', async (_e, id: string, removeCopy?: unknown) => {
     if ([...jobs.values()].some((j) => jobProject(j) === id)) {
       return { ok: false, error: 'This project is currently generating — stop it first' }
     }
-    return eraseProject({ store, library, ledger: spendLedger }, id)
+    const release = outputService?.claim('create', String(id))
+    const res = eraseProject({ store, library, ledger: spendLedger }, id)
+    // the copies in the project's folder go to the Recycle Bin, only when the video itself is gone
+    const gone = res.ok ? await release?.(removeCopy !== false) : undefined
+    return { ...res, ...(gone?.error ? { copyError: gone.error } : {}), ...(gone?.trashed ? { trashed: gone.trashed } : {}) }
   })
 
   /** what deleted videos cost, kept after their files are gone */
@@ -971,11 +987,23 @@ if (headlessFile) {
         effective.activeWorkspaceId = id
         saveSettings()
       },
+      emit: (channel, payload) => {
+        emit(channel, payload)
+        if (channel === 'workspace:changed') outputService?.retarget()
+      },
+      window: () => win
+    })
+    outputService = registerOutputIpc({
+      workspaces,
+      records: outputRecords({ create: store, record: appReconStore, market: marketingStore, footage: footageStore }),
+      active: currentWorkspace,
       emit,
       window: () => win
     })
     registerReferenceIpc()
+    const claimCopies: OutputService['claim'] = (tool, id) => outputService?.claim(tool, id) ?? (async () => ({ trashed: 0 }))
     registerFootageIpc({
+      claimCopies,
       store: footageStore,
       service: footage,
       isBusy: busyNow,
@@ -990,6 +1018,8 @@ if (headlessFile) {
     appReconStore.markInterrupted()
     registerAppReconIpc({
       store: appReconStore,
+      deliver,
+      claimCopies,
       workspaces: { get: (id) => workspaces.get(id), list: () => workspaces.list() },
       capabilities: () => readCapabilities(capabilitySourceFromApp({ settings: effective, mode, ent: planEnt(), hasKey: (k) => keyOf(k).length > 0 })),
       gemini: () => (providerRegistry.hasKey('gemini') ? (providerRegistry.get('gemini') as unknown as GeminiProvider) : null),
@@ -1060,6 +1090,8 @@ if (headlessFile) {
     marketingStore.markInterrupted()
     registerMarketingIpc({
       store: marketingStore,
+      deliver,
+      claimCopies,
       emit,
       window: () => win,
       isBusy: busyNow,

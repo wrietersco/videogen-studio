@@ -1,3 +1,5 @@
+import { SavedTo } from '../components/OutputFolder'
+import type { OutputCopy } from '@shared/output'
 import { ProjectLabel } from '../components/workspace'
 import { useEffect, useRef, useState } from 'react'
 import { api, type EnhancedPrompt, type JobEvent, type JobInfo, type PipelineEvent, type PlatformId, type PromptTemplate, type StyleFamily } from '../api'
@@ -74,7 +76,7 @@ interface JobUi {
   title: string
   events: PipelineEvent[]
   progress: number
-  done: { projectId: string; output: string } | null
+  done: { projectId: string; output: string; copy?: OutputCopy } | null
   error: string | null
   notice: string | null
   board: { title: string | null; scenes: SceneCard[]; captured: number } | null
@@ -117,7 +119,7 @@ function reduceJob(j: JobUi, e: JobEvent): JobUi {
   }
   if (e.stage === 'pipeline' && e.status === 'failed') next.error = e.error
   if (e.stage === 'pipeline' && e.status === 'cancelled') next.notice = 'Stopped. Nothing is lost — you can finish it later from 🎞️ My videos.'
-  if (e.stage === 'done') next.done = { projectId: e.projectId, output: e.output }
+  if (e.stage === 'done') next.done = { projectId: e.projectId, output: e.output, copy: e.copy }
   return next
 }
 
@@ -644,6 +646,7 @@ export default function Studio({ onOpenEditor, onOpenSettings }: { onOpenEditor:
                   <div className="truncate text-xs text-ink/55" title={done.output}>
                     Saved as {done.output.split(/[\\/]/).pop()}
                   </div>
+                  <SavedTo copy={done.copy} />
                 </div>
               </div>
               <div className="mt-4 flex flex-wrap gap-2">

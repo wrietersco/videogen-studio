@@ -151,6 +151,8 @@ export interface LeftOut {
 }
 
 export interface RunRecord {
+  /** the copy made in the project's output folder (or why it could not be made) */
+  copy?: import('./output').OutputCopy
   /** the steps the video left out */
   leftOut?: LeftOut[]
   /** the check's steps were kept, so a step can be opened in rehearsal */

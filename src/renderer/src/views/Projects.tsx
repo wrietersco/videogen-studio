@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { OutputFolderPanel } from '../components/OutputFolder'
 import { api, type Workspace, type WorkspacePatch } from '../api'
 import { PERSONAL_WORKSPACE_ID, recentFirst, WORKSPACE_LIMITS } from '@shared/workspace'
 import { useWorkspaces } from '../components/workspace'
@@ -312,7 +313,8 @@ function ProjectSettings({ project, inUse }: { project: Workspace; inUse: boolea
 
       <div className="mt-6 border-t-2 border-ink/5 pt-5">
         <div className="text-sm font-black">Output folder</div>
-        <p className="mt-0.5 text-[13px] text-ink/60">Where you want this project’s videos. The folder is remembered now; videos are saved into it in a coming update.</p>
+        <p className="mt-0.5 text-[13px] text-ink/60">Finished videos are copied into this folder, in one folder for each tool. VideoGen Studio only touches those folders, and your originals stay safe in the app.</p>
+        <p data-testid="folder-change-note" className="mt-1 text-xs text-ink/50">If you pick a different folder later, the videos already saved stay where they are. Only new videos go to the new folder.</p>
         <div data-testid="project-folder" className={`mt-2 break-all rounded-xl bg-ink/5 px-4 py-2.5 text-sm ${project.outputDir ? 'font-semibold' : 'text-ink/45'}`}>
           {project.outputDir ?? 'No folder chosen'}
         </div>
@@ -332,6 +334,7 @@ function ProjectSettings({ project, inUse }: { project: Workspace; inUse: boolea
           )}
         </div>
         {folderError && <p className="mt-2 text-xs font-bold text-coral">{folderError}</p>}
+        <OutputFolderPanel workspaceId={project.id} folder={project.outputDir} />
       </div>
 
       {error && <p className="mt-4 text-xs font-bold text-coral">{error}</p>}

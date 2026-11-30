@@ -1,4 +1,5 @@
 import { ProjectLabel } from '../components/workspace'
+import { confirmDelete, SavedTo } from '../components/OutputFolder'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useInsider } from '../components/Account'
 import { VideoFeedback } from '../components/VideoFeedback'
@@ -905,14 +906,16 @@ function ProjectView({ id, onBack, onOpenSettings }: { id: string; onBack: () =>
                   </button>
                   <button
                     onClick={async () => {
-                      if (!window.confirm(`Delete the video “${e.title}”? Your original footage is not affected.`)) return
-                      await api.footage.removeEdit(id, e.id)
+                      const ask = await confirmDelete('footage', `${id}/${e.id}`, `Delete the video “${e.title}”? Your original footage is not affected.`)
+                      if (!ask.yes) return
+                      await api.footage.removeEdit(id, e.id, ask.removeCopy)
                       await load()
                     }}
                     className="btn-ghost !px-3 !py-1 !text-xs"
                   >
                     🗑️
                   </button>
+                  {e.copy && <div className="w-full"><SavedTo copy={e.copy} /></div>}
                   <details className="w-full">
                     <summary className="cursor-pointer text-[11px] font-bold uppercase tracking-wide text-ink/40">👍 How did it turn out?</summary>
                     <VideoFeedback mode="footage" videoId={e.id} />

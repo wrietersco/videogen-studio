@@ -43,7 +43,7 @@ own "footage projects").
 
 ## Not yet true in phase 1
 
-- The **output folder** is saved but not used by any video (phase 2.2). Voice personality and
+- Voice personality and
   pronunciations are used by **Record an app** (phase 2.1) but not yet by Create, Edit footage or Market.
   The Projects screen still says "not used yet": reword it when 2.2 lands.
 - Only **Record an app** filters its list by project (it shows flows); the other tools still show everything.
@@ -72,11 +72,11 @@ own "footage projects").
   - [x] Import a product map: checked, optionally compared with the live app, one draft flow per job
 - [x] Record an app narration uses the project's voice personality and pronunciations
 - [ ] The same for Create, Edit footage and Market
-- [ ] Managed output folder
-  - [ ] App-owned subfolder per tool
-  - [ ] Watch for changes made in Explorer
-  - [ ] Delete to the Recycle Bin
-  - [ ] Warn when the drive is missing; never silently fall back to C:
+- [x] Managed output folder (phase 2.2)
+  - [x] App-owned subfolder per tool
+  - [x] Watch for changes made in Explorer
+  - [x] Delete to the Recycle Bin
+  - [x] Warn when the drive is missing; never silently fall back to C:
 - [ ] Link Create, Edit footage and Market my business to projects (filtering and moving work)
 - [ ] My videos: show and filter by project
 - [ ] Per project: brand kit, shared sign-in, defaults
@@ -110,3 +110,34 @@ own "footage projects").
   goes when the last flow using it is deleted.
 - Test hook: with `VIDEOGEN_TEST_HOOKS=1`, `apprec:mapOpen(path)` skips the file dialog.
 - Not yet: ↻ is only drawn when `changed` is set (discovery, a later phase); no output-folder copying (phase 2.2).
+
+## Managed output folder (phase 2.2)
+
+| What | Where |
+| --- | --- |
+| Names, copy-in, owned-folder guard, Recycle Bin, listing, watcher | `src/main/workspace/output.ts` |
+| Where each tool keeps its record of a copy (list, find for delete, relink) | `src/main/workspace/outputRecords.ts` |
+| IPC (`output:*`) and the watcher's wiring | `src/main/workspace/outputIpc.ts` |
+| Shared types and folder names | `src/shared/output.ts` |
+| Screens | `components/OutputFolder.tsx` (panel on Projects, "Saved to", delete choice) |
+
+- A project's `outputDir` holds four subfolders the app owns: `Create`, `Record an app`, `Edit footage`, `Market my business`.
+  Each is made on first use with a marker file (`VideoGen Studio folder.txt`). A folder of that name that someone else made
+  (has files, no marker) is left alone and the copy is reported as not made. Nothing else in `outputDir` is ever written.
+- At each tool's finished point the final video is **copied** (never moved, never over a file) to
+  `<title or flow name> - <yyyy-mm-dd hh.mm>.mp4`, with ` (2)`, ` (3)` on a clash. The record gets `copy`
+  (`{ path, at, tool, workspaceId }`, or `{ note }` when it could not be made). Hooks: Create `ProjectStore.addRenderCopied`
+  (used by the orchestrator), Record an app and Market in their `ipc.ts` where the run is saved as done, Footage in
+  `FootageService.render`. All call the one `deliver` bound in `index.ts`. No folder means no copy and no field.
+- A copy never fails a video. A missing drive or folder is a plain-words note on the record, a line in the job log, and the
+  warning on the Projects screen. Nothing falls back to another drive, and the folder is only made again when the person
+  presses "Make this folder again" (and its drive is there).
+- The watcher (`fs.watch`, debounced, plus a slow poll) follows the active project's folder. The screen lists each subfolder's
+  files as ✓ linked, "missing, locate it?" (the record's copy was moved or deleted) or "added by you" (never changed).
+  Locate only accepts a file inside that tool's owned subfolder.
+- Deleting a video or run in the app asks whether to also move its copy to the Recycle Bin (ticked by default) and uses
+  `shell.trashItem`, only for files in a subfolder that carries the marker. Changing a project's folder moves nothing:
+  old copies stay where they are and new videos go to the new folder.
+- Settings stay in the app's data. Old records are never rewritten on read.
+- Not yet: nothing is copied for a Create video until the render finishes (a re-render adds another copy); deleting a whole
+  flow, footage project or business does not touch copies of its videos; Edit footage and Market were not driven in the real app.

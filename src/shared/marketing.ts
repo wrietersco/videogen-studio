@@ -82,6 +82,8 @@ export interface BusinessProfile {
 export type RunStatus = 'running' | 'done' | 'failed' | 'cancelled'
 
 export interface MarketRunRecord {
+  /** the copy made in the project's output folder (or why it could not be made) */
+  copy?: import('./output').OutputCopy
   id: string
   businessId: string
   cardId: string

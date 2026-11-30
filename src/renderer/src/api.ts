@@ -28,6 +28,7 @@ export type { AppInput, ReviewBeat, ReviewEdits, RunEvent, RunRecord, SavedApp }
 import type { BusinessProfile, MarketEvent, MarketJob, MarketRunRecord, MarketStage, VideoCard } from '@shared/marketing'
 import type { FeedbackEntry, FeedbackMode, FeedbackRating } from '@shared/feedback'
 import type { Workspace, WorkspacePatch, WorkspaceResult, WorkspaceState } from '@shared/workspace'
+import type { OutputListing, OutputRecordRef, OutputTool } from '@shared/output'
 export type { Workspace, WorkspacePatch, WorkspaceResult, WorkspaceState }
 export type { BusinessProfile, MarketEvent, MarketJob, MarketRunRecord, MarketStage, VideoCard }
 import type { RefRole, VideoBrief } from '@shared/spec'
@@ -180,7 +181,7 @@ declare global {
       getProjectUsage: (id: string) => Promise<ProjectUsage>
       listProjects: () => Promise<ProjectMeta[]>
       getProject: (id: string) => Promise<ProjectView>
-      deleteProject: (id: string) => Promise<{ ok: boolean; error?: string; assets?: number; files?: number }>
+      deleteProject: (id: string, removeCopy?: boolean) => Promise<{ ok: boolean; error?: string; assets?: number; files?: number; copyError?: string; trashed?: number }>
       erasedSpend: () => Promise<{ videos: number; totalUsd: number; savedUsd: number; byKind: Record<string, number> }>
       revealProject: (id: string, filePath?: string) => Promise<boolean>
       playProject: (id: string, filePath?: string) => Promise<boolean>
@@ -278,7 +279,7 @@ declare global {
         setAgentMode: (id: string, mode: 'ask' | 'autopilot') => Promise<{ ok: true; project: FootageProject } | { ok: false; error: string }>
         pickReferences: () => Promise<string[]>
         cancel: () => Promise<boolean>
-        removeEdit: (id: string, editId: string) => Promise<boolean>
+        removeEdit: (id: string, editId: string, removeCopy?: boolean) => Promise<boolean>
         remove: (id: string) => Promise<{ ok: boolean; error?: string }>
         play: (file: string) => Promise<boolean>
         reveal: (file: string) => Promise<boolean>
@@ -326,7 +327,7 @@ declare global {
         describe: (runId: string, platform: string, custom?: string, extra?: string) => Promise<{ ok: true; description: import('@shared/videoDescription').VideoDescription } | { ok: false; error: string }>
         revealRun: (runId: string) => Promise<boolean>
         runUsage: (runId: string) => Promise<ProjectUsage>
-        removeRun: (runId: string) => Promise<{ ok: boolean; error?: string }>
+        removeRun: (runId: string, removeCopy?: boolean) => Promise<{ ok: boolean; error?: string; copyError?: string; trashed?: number }>
         /** change a finished video by typing what should be different: the kept recording is edited (words, voice, language, cards, music, colours, parts cut), or, if the change alters what is filmed, the app is recorded again. The earlier video is kept. */
         revise: (runId: string, request: string) => Promise<{ ok: true; runId: string } | { ok: false; error: string }>
         onEvent: (cb: (event: RunEvent | PariEvent) => void) => () => void
@@ -350,7 +351,7 @@ declare global {
         reveal: (runId: string) => Promise<boolean>
         poster: (runId: string) => Promise<string | null>
         runUsage: (runId: string) => Promise<ProjectUsage>
-        removeRun: (runId: string) => Promise<{ ok: boolean; error?: string }>
+        removeRun: (runId: string, removeCopy?: boolean) => Promise<{ ok: boolean; error?: string; copyError?: string; trashed?: number }>
         remove: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>
         onEvent: (cb: (event: MarketEvent) => void) => () => void
       }
@@ -381,6 +382,22 @@ declare global {
         pickFolder: (current?: string) => Promise<string | null>
         revealFolder: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>
         onChange: (cb: (state: WorkspaceState) => void) => () => void
+      }
+      /** the managed project output folder */
+      output: {
+        list: (workspaceId: string) => Promise<OutputListing | null>
+        open: (workspaceId: string, tool?: OutputTool) => Promise<{ ok: true } | { ok: false; error: string }>
+        /** show one saved copy in Explorer */
+        show: (file: string) => Promise<boolean>
+        /** make the project's folder again (only when the person asks, and only on its own drive) */
+        recreate: (workspaceId: string) => Promise<{ ok: true } | { ok: false; error: string }>
+        /** pick a moved copy again and point its record at it */
+        locate: (workspaceId: string, ref: OutputRecordRef) => Promise<{ ok: true } | { ok: false; error?: string; cancelled?: boolean }>
+        /** how many copies in the project folder a video has right now */
+        copiesFor: (tool: OutputTool, id: string) => Promise<number>
+        /** the delete question when copies exist, with the Recycle Bin choice ticked */
+        confirmDelete: (message: string, copies: number) => Promise<{ yes: boolean; removeCopy: boolean }>
+        onChange: (cb: (listing: OutputListing) => void) => () => void
       }
       brand: {
         list: () => Promise<{ kits: BrandKitView[]; lastUsedId: string }>

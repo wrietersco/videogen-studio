@@ -108,6 +108,8 @@ export interface EditRecord {
   durationSec: number
   /** absolute path of the rendered video */
   file: string
+  /** the copy made in the project's output folder (or why it could not be made) */
+  copy?: import('./output').OutputCopy
 }
 
 export interface FootageProject {

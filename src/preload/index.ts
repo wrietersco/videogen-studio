@@ -44,7 +44,7 @@ const api = {
   getProjectUsage: (id: string) => ipcRenderer.invoke('project:usage', id),
   listProjects: () => ipcRenderer.invoke('projects:list'),
   getProject: (id: string) => ipcRenderer.invoke('project:get', id),
-  deleteProject: (id: string) => ipcRenderer.invoke('project:delete', id),
+  deleteProject: (id: string, removeCopy?: boolean) => ipcRenderer.invoke('project:delete', id, removeCopy),
   erasedSpend: () => ipcRenderer.invoke('usage:erased'),
   revealProject: (id: string, filePath?: string) => ipcRenderer.invoke('project:reveal', id, filePath),
   playProject: (id: string, filePath?: string) => ipcRenderer.invoke('project:play', id, filePath),
@@ -143,7 +143,7 @@ const api = {
     setAgentMode: (id: string, mode: string) => ipcRenderer.invoke('footage:setAgentMode', id, mode),
     pickReferences: () => ipcRenderer.invoke('footage:pickReferences'),
     cancel: () => ipcRenderer.invoke('footage:cancel'),
-    removeEdit: (id: string, editId: string) => ipcRenderer.invoke('footage:removeEdit', id, editId),
+    removeEdit: (id: string, editId: string, removeCopy?: boolean) => ipcRenderer.invoke('footage:removeEdit', id, editId, removeCopy),
     remove: (id: string) => ipcRenderer.invoke('footage:delete', id),
     play: (file: string) => ipcRenderer.invoke('footage:play', file),
     reveal: (file: string) => ipcRenderer.invoke('footage:reveal', file),
@@ -190,7 +190,7 @@ const api = {
     describe: (runId: string, platform: string, custom?: string, extra?: string) => ipcRenderer.invoke('apprec:describe', runId, platform, custom, extra),
     revealRun: (runId: string) => ipcRenderer.invoke('apprec:revealRun', runId),
     runUsage: (runId: string) => ipcRenderer.invoke('apprec:runUsage', runId),
-    removeRun: (runId: string) => ipcRenderer.invoke('apprec:removeRun', runId),
+    removeRun: (runId: string, removeCopy?: boolean) => ipcRenderer.invoke('apprec:removeRun', runId, removeCopy),
     revise: (runId: string, request: string) => ipcRenderer.invoke('apprec:revise', runId, request),
     onEvent: (cb: (event: unknown) => void) => {
       const listener = (_e: unknown, payload: unknown) => cb(payload)
@@ -216,7 +216,7 @@ const api = {
     reveal: (runId: string) => ipcRenderer.invoke('market:reveal', runId),
     poster: (runId: string) => ipcRenderer.invoke('market:poster', runId),
     runUsage: (runId: string) => ipcRenderer.invoke('market:runUsage', runId),
-    removeRun: (runId: string) => ipcRenderer.invoke('market:removeRun', runId),
+    removeRun: (runId: string, removeCopy?: boolean) => ipcRenderer.invoke('market:removeRun', runId, removeCopy),
     remove: (id: string) => ipcRenderer.invoke('market:remove', id),
     onEvent: (cb: (event: unknown) => void) => {
       const listener = (_e: unknown, payload: unknown) => cb(payload)
@@ -249,6 +249,21 @@ const api = {
       const listener = (_e: unknown, payload: unknown) => cb(payload)
       ipcRenderer.on('workspace:changed', listener)
       return () => ipcRenderer.removeListener('workspace:changed', listener)
+    }
+  },
+  /** the managed project output folder */
+  output: {
+    list: (workspaceId: string) => ipcRenderer.invoke('output:list', workspaceId),
+    open: (workspaceId: string, tool?: string) => ipcRenderer.invoke('output:open', workspaceId, tool),
+    show: (file: string) => ipcRenderer.invoke('output:show', file),
+    recreate: (workspaceId: string) => ipcRenderer.invoke('output:recreate', workspaceId),
+    locate: (workspaceId: string, ref: unknown) => ipcRenderer.invoke('output:locate', workspaceId, ref),
+    copiesFor: (tool: string, id: string) => ipcRenderer.invoke('output:copiesFor', tool, id),
+    confirmDelete: (message: string, copies: number) => ipcRenderer.invoke('output:confirmDelete', message, copies),
+    onChange: (cb: (listing: unknown) => void) => {
+      const listener = (_e: unknown, payload: unknown) => cb(payload)
+      ipcRenderer.on('output:changed', listener)
+      return () => ipcRenderer.removeListener('output:changed', listener)
     }
   },
   brand: {

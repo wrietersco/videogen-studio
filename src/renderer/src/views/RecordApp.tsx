@@ -1,4 +1,5 @@
 import { ProjectLabel, activeOf, useWorkspaces } from '../components/workspace'
+import { CopyChoice, SavedTo, useCopyChoice } from '../components/OutputFolder'
 import { FlowList } from '../components/FlowList'
 import { ImportMapDialog } from '../components/ImportMapDialog'
 import { STATUS_MARK, flowStatus, latestDoneRuns } from '@shared/flows'
@@ -136,6 +137,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [confirmRun, setConfirmRun] = useState<string | null>(null)
+  const runCopy = useCopyChoice('record', confirmRun)
   const [signingIn, setSigningIn] = useState(false)
   const [tab, setTab] = useState<'setup' | 'route' | 'videos'>('setup')
   const [checked, setChecked] = useState<Set<string>>(new Set())
@@ -772,12 +774,14 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
                   {r.video && <button onClick={() => api.appRec.play(r.id)} className="btn-ghost !px-3 !py-1 !text-xs">▶ Play</button>}
                   {r.video && <button onClick={() => api.appRec.reveal(r.id)} className="btn-ghost !px-3 !py-1 !text-xs">📂 Show</button>}
                   {r.status !== 'running' && (confirmRun === r.id ? (
-                    <span className="flex items-center gap-1">
+                    <span className="flex flex-wrap items-center gap-1">
+                      <CopyChoice choice={runCopy} />
                       <button
                         onClick={async () => {
-                          const res = await api.appRec.removeRun(r.id)
+                          const res = await api.appRec.removeRun(r.id, runCopy.copies ? runCopy.remove : false)
                           setConfirmRun(null)
                           if (!res.ok) setError(res.error ?? 'Could not delete the recording')
+                          else if (res.copyError) setError(`The recording is deleted, but ${res.copyError}`)
                           void refresh()
                         }}
                         title="Removes the video, its notes and its history from this computer. Only its cost stays in your totals."
@@ -791,6 +795,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
                     <button onClick={() => setConfirmRun(r.id)} title="Delete this recording and every file made for it" className="rounded-xl px-2 py-1 text-sm text-ink/40 transition-colors hover:bg-coral-soft hover:text-coral">🗑</button>
                   ))}
                 </div>
+                {r.status === 'done' && r.copy && <div className="mt-1"><SavedTo copy={r.copy} /></div>}
                 {r.status === 'done' && <CostToggle runId={r.id} />}
                 {r.status === 'done' && !!r.leftOut?.length && (
                   <details className="mt-1">

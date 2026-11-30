@@ -1,4 +1,5 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import type { OutputService } from '../workspace/outputIpc'
 import { copyFileSync, existsSync, mkdirSync, statSync } from 'node:fs'
 import { basename, join, resolve, sep } from 'node:path'
 import { aiClipsIn, EditPlan, FOOTAGE_DECIDE_CHANNEL, type FootageBrief, type FootageEvent, type FootageProject, type PlanRequest } from '../../shared/footage'
@@ -9,6 +10,8 @@ import { dedupe, type FootageStore } from './store'
 
 export interface FootageIpcDeps {
   store: FootageStore
+  /** remember a record's copies in the project folder; the result sends them to the Recycle Bin once the record is deleted */
+  claimCopies?: OutputService['claim']
   service: FootageService
   /** the app runs one heavy job at a time (shared with video generation) */
   isBusy: () => boolean
@@ -307,9 +310,11 @@ export function registerFootageIpc(d: FootageIpcDeps): void {
     }
   })
 
-  ipcMain.handle('footage:removeEdit', (_e, id: string, editId: string) => {
+  ipcMain.handle('footage:removeEdit', async (_e, id: string, editId: string, removeCopy?: unknown) => {
     try {
+      const release = d.claimCopies?.('footage', `${String(id)}/${String(editId)}`)
       d.store.removeEdit(String(id), String(editId))
+      await release?.(removeCopy !== false)
       return true
     } catch {
       return false
