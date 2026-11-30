@@ -185,3 +185,19 @@ describe('the list: status, search, groups, rows on screen', () => {
     expect(Date.now() - t).toBeLessThan(2000)
   })
 })
+
+describe('delete several at once', () => {
+  it('forgets many flows in one pass, with their videos and logins, and keeps the others', () => {
+    const keep = store.save(input({ name: 'Keep', signIn: 'none', username: undefined, password: undefined }))
+    const many = Array.from({ length: 300 }, (_, i) => store.save(input({ name: `F${i}` })))
+    const run = store.newRun(many[0].id)
+    store.saveRun({ ...run, status: 'done', finishedAt: new Date().toISOString() })
+    const keepRun = store.newRun(keep.id)
+    const t = Date.now()
+    store.removeMany(many.map((a) => a.id))
+    expect(Date.now() - t).toBeLessThan(5000)
+    expect(store.list().map((a) => a.id)).toEqual([keep.id])
+    expect(store.secrets(many[0].id)).toBeNull()
+    expect(store.runs().map((r) => r.id)).toEqual([keepRun.id])
+  })
+})

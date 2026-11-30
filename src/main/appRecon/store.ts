@@ -126,21 +126,27 @@ export class AppReconStore {
 
   /** forget the app: its settings, its login and every run */
   remove(id: string): void {
-    if (!isAppId(id)) throw new Error('Invalid app id')
+    this.removeMany([id])
+  }
+
+  /** forget several flows in one pass (the files are read and written once, however many there are) */
+  removeMany(ids: string[]): void {
+    for (const id of ids) if (!isAppId(id)) throw new Error('Invalid app id')
+    const gone = new Set(ids)
     const before = this.readJson<SavedApp[]>(this.appsFile, [])
-    const sharedOwner = before.find((a) => a.id === id)?.profileFrom
-    writeFileSync(this.appsFile, JSON.stringify(before.filter((a) => a.id !== id), null, 2))
+    const left = before.filter((a) => !gone.has(a.id))
+    writeFileSync(this.appsFile, JSON.stringify(left, null, 2))
     const secrets = this.readJson<Record<string, unknown>>(this.secretsFile, {})
-    delete secrets[id]
+    for (const id of gone) delete secrets[id]
     writeFileSync(this.secretsFile, JSON.stringify(secrets, null, 2))
-    rmSync(this.planFile(id), { force: true })
-    // a sign-in profile that other flows share stays until none of them uses it
-    const left = this.readJson<SavedApp[]>(this.appsFile, [])
-    const unused = (owner: string) => !left.some((a) => a.id === owner || a.profileFrom === owner)
-    if (!left.some((a) => a.profileFrom === id)) rmSync(join(this.rootDir, 'profiles', id), { recursive: true, force: true })
-    // the last flow to share a profile whose owner is already gone takes it away
-    if (sharedOwner && isAppId(sharedOwner) && unused(sharedOwner)) rmSync(join(this.rootDir, 'profiles', sharedOwner), { recursive: true, force: true })
-    for (const r of this.runs(id)) rmSync(this.runDir(r.id), { recursive: true, force: true })
+    // a sign-in profile that other flows share stays until none of them uses it, and goes with the last one when its owner is already gone
+    const profiles = new Set<string>()
+    for (const a of before) if (gone.has(a.id)) { profiles.add(a.id); if (a.profileFrom) profiles.add(a.profileFrom) }
+    for (const owner of profiles) {
+      if (isAppId(owner) && !left.some((a) => a.id === owner || a.profileFrom === owner)) rmSync(join(this.rootDir, 'profiles', owner), { recursive: true, force: true })
+    }
+    for (const id of gone) rmSync(this.planFile(id), { force: true })
+    for (const r of this.runs()) if (gone.has(r.appId)) rmSync(this.runDir(r.id), { recursive: true, force: true })
   }
 
   /** the browser profile the person signed in on once ("Sign in once"); the recording reuses it. Removed with the app. */

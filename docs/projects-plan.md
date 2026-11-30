@@ -43,9 +43,10 @@ own "footage projects").
 
 ## Not yet true in phase 1
 
-- Voice personality, pronunciations and output folder are **saved but not used** by any video. The
-  Projects screen says so; remove those sentences as each is wired up.
-- No tool filters its lists by project: every app, video and profile still shows everywhere.
+- The **output folder** is saved but not used by any video (phase 2.2). Voice personality and
+  pronunciations are used by **Record an app** (phase 2.1) but not yet by Create, Edit footage or Market.
+  The Projects screen still says "not used yet": reword it when 2.2 lands.
+- Only **Record an app** filters its list by project (it shows flows); the other tools still show everything.
 - Saving an app with the same name and address as one in another project updates that one (the
   existing "same app" rule). The same applies to a business profile with the same domain. Decide this
   when those screens start filtering.
@@ -64,11 +65,13 @@ own "footage projects").
 
 ### Later phases
 
-- [ ] Record an app: "apps" become **flows** inside a project
-  - [ ] Grouped list that stays usable with hundreds of flows
-  - [ ] Duplicate a flow
-  - [ ] Per-flow voice: "project voice" (default) / "project voice + extra notes" / "own voice"
-- [ ] Narration uses the project's voice personality and pronunciations
+- [x] Record an app: "apps" become **flows** inside a project (phase 2.1)
+  - [x] Grouped list that stays usable with hundreds of flows (rows drawn on screen only; searched, filtered by status and tag)
+  - [x] Duplicate a flow (and several at once), move, record again one after another, delete
+  - [x] Per-flow voice: "project voice" (default) / "project voice + extra notes" / "own voice"
+  - [x] Import a product map: checked, optionally compared with the live app, one draft flow per job
+- [x] Record an app narration uses the project's voice personality and pronunciations
+- [ ] The same for Create, Edit footage and Market
 - [ ] Managed output folder
   - [ ] App-owned subfolder per tool
   - [ ] Watch for changes made in Explorer
@@ -77,4 +80,33 @@ own "footage projects").
 - [ ] Link Create, Edit footage and Market my business to projects (filtering and moving work)
 - [ ] My videos: show and filter by project
 - [ ] Per project: brand kit, shared sign-in, defaults
-- [ ] Import a product map and "Discover flows" automatically
+- [x] Import a product map (phase 2.1)
+- [ ] "Discover flows" automatically
+
+## Flows (phase 2.1)
+
+| What | Where |
+| --- | --- |
+| Status, search, grouping, rows on screen, voice choice, copy names | `src/shared/flows.ts` |
+| Map jobs → draft flows | `src/shared/productMapFlows.ts` (`mapToFlows`) |
+| Read a map file in place, live check | `src/main/appRecon/productMap/importer.ts` |
+| Store: `duplicate`, `move`, `importDrafts`, `removeMany` | `src/main/appRecon/store.ts` |
+| Screen | `views/RecordApp.tsx`, `components/FlowList.tsx`, `components/ImportMapDialog.tsx` |
+
+- A flow (`SavedApp`) gained optional `area`, `tags`, `voiceMode`, `voiceNotes`, `draft`, `source`, `changed`, `profileFrom`.
+  Nothing is written until the person saves; `voiceMode` is worked out when listing (a flow whose brief already says how
+  the voice should sound reads as "own", the rest as "project").
+- **Voice:** the project's `voicePersonality` is the narrator direction (`voiceDirection`), the flow's notes are appended
+  for "project + notes", and "own" keeps today's behaviour (the voice sentence in the brief). The project's
+  pronunciations go to the narration writer and to the voice instructions of every film (`RunInput.voice`).
+- **Import:** the file is read where it is and never copied. A job becomes `Create a video on "<title>".`, its steps as
+  numbered plain steps (labels, typed text, chosen options), and what the video should make clear as one last
+  `explain that …` step. Free sentences anywhere else in a brief are read by the engine as steps it cannot place, so none
+  are written. `wait` steps are left out (the engine waits for the page itself). A job that needs a login starts with
+  "log into the app", and its flow signs in like the flow picked in the dialog (copied, nothing shown).
+- **Re-import** updates a draft only while it is untouched (`draft` and `updatedAt === source.importedAt`); a flow the person
+  saved is listed as left alone. "Make my video" on an unchanged draft does not save it.
+- A flow copied from, or imported with, a "sign in once" flow shares that flow's browser profile (`profileFrom`); the profile
+  goes when the last flow using it is deleted.
+- Test hook: with `VIDEOGEN_TEST_HOOKS=1`, `apprec:mapOpen(path)` skips the file dialog.
+- Not yet: ↻ is only drawn when `changed` is set (discovery, a later phase); no output-folder copying (phase 2.2).

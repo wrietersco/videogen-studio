@@ -138,7 +138,7 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
     const list = idList(ids)
     if (current && list.includes(current.appId)) return fail('One of these flows is being recorded. Stop it first.')
     try {
-      for (const id of list) d.store.remove(id)
+      d.store.removeMany(list)
       return { ok: true as const, removed: list.length }
     } catch (err) {
       return fail(err)
