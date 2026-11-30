@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join, resolve, sep } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { isBusinessId, isCardId, isMarketRunId, type BusinessProfile, type MarketRunRecord } from '../../shared/marketing'
-import { stampWorkspace } from '../../shared/workspace'
+import { stampWorkspace, workspaceOf } from '../../shared/workspace'
+import { withWorkspace } from '../workspace/move'
 
 /**
  * Business profiles and their film runs, on this computer.
@@ -49,10 +50,25 @@ export class MarketingStore {
     return this.list().find((p) => p.id === id) ?? null
   }
 
-  /** the same domain is one business: saving it again refreshes the profile */
+  /** the business with this domain in a project (the same domain in another project is a different business) */
+  findByDomain(domain: string, workspaceId?: string): BusinessProfile | null {
+    const ws = workspaceOf({ workspaceId: workspaceId ?? this.currentWorkspace?.() })
+    return this.list().find((p) => p.domain === domain && workspaceOf(p) === ws) ?? null
+  }
+
+  /** moves a business to another project (the person's explicit action only). Its films and copies stay where they are. */
+  move(id: string, target: string): boolean {
+    const all = this.list()
+    const at = all.find((p) => p.id === id)
+    if (!at) return false
+    writeFileSync(this.file, JSON.stringify([...all.filter((p) => p.id !== id), withWorkspace(at, target)], null, 2))
+    return true
+  }
+
+  /** the same domain is one business within a project: saving it again refreshes the profile */
   save(profile: BusinessProfile): BusinessProfile {
     const all = this.list()
-    const existing = all.find((p) => p.id === profile.id) ?? all.find((p) => p.domain === profile.domain)
+    const existing = all.find((p) => p.id === profile.id) ?? this.findByDomain(profile.domain, profile.workspaceId)
     const record: BusinessProfile = { ...profile, id: existing?.id ?? profile.id, createdAt: existing?.createdAt ?? profile.createdAt, updatedAt: new Date().toISOString() }
     // saving a profile again never moves it; only a new one joins the current workspace
     const next = existing ? { ...record, workspaceId: existing.workspaceId } : stampWorkspace(record, this.currentWorkspace?.())

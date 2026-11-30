@@ -3,6 +3,7 @@ import { join, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { EditRecord, FootageClip, FootageProject, FootageSummary } from '../../shared/footage'
 import { stampWorkspace } from '../../shared/workspace'
+import { withWorkspace } from '../workspace/move'
 
 /**
  * footage/<id>/{project.json, frames/, edits/}. Only this folder is ever
@@ -69,6 +70,14 @@ export class FootageStore {
     change(p)
     this.write(p)
     return p
+  }
+
+  /** moves a footage project to another project (the person's explicit action only). Its edits and copies stay where they are. */
+  move(id: string, target: string): boolean {
+    const p = this.read(id)
+    if (!p) return false
+    this.write(withWorkspace(p, target))
+    return true
   }
 
   list(): FootageSummary[] {

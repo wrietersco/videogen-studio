@@ -13,6 +13,8 @@ export interface FootageIpcDeps {
   /** remember a record's copies in the project folder; the result sends them to the Recycle Bin once the record is deleted */
   claimCopies?: OutputService['claim']
   service: FootageService
+  /** the project a Move may go to (null = not available) */
+  moveTarget?: (id: unknown) => string | null
   /** the app runs one heavy job at a time (shared with video generation) */
   isBusy: () => boolean
   setBusy: (busy: boolean) => void
@@ -72,6 +74,17 @@ export function registerFootageIpc(d: FootageIpcDeps): void {
   ipcMain.handle('footage:status', () => current)
   ipcMain.handle('footage:capabilities', () => d.service.capabilities())
   ipcMain.handle('footage:list', () => d.store.list())
+  /** moves a footage project to another project: only ever done here, on the person's say-so */
+  ipcMain.handle('footage:move', (_e, id: unknown, workspaceId: unknown) => {
+    const target = d.moveTarget?.(workspaceId)
+    if (!target) return { ok: false as const, error: 'That project is not available' }
+    if (d.isBusy()) return { ok: false as const, error: 'The app is busy with a video right now. Try again when it has finished.' }
+    try {
+      return d.store.move(String(id), target) ? { ok: true as const } : { ok: false as const, error: 'That footage project no longer exists' }
+    } catch (err) {
+      return { ok: false as const, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
   ipcMain.handle('footage:get', (_e, id: string): FootageProject | null => d.store.read(String(id)))
   ipcMain.handle('footage:posters', (_e, id: string) => {
     try {

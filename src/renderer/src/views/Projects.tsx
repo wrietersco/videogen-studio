@@ -264,7 +264,7 @@ function ProjectSettings({ project, inUse }: { project: Workspace; inUse: boolea
         <label className="block text-sm font-black" htmlFor="project-voice">
           AI voice personality
         </label>
-        <p className="mt-0.5 text-[13px] text-ink/60">Used for every video in this project unless a video sets its own. Videos made in Record an app follow it now; the other tools will follow in a later update.</p>
+        <p className="mt-0.5 text-[13px] text-ink/60">Used for every video in this project unless a video sets its own. Create, Record an app and Market my business all follow it. Edit footage keeps the voices in your own videos, so it has nothing to narrate.</p>
         <textarea
           id="project-voice"
           data-testid="project-voice"
@@ -282,7 +282,7 @@ function ProjectSettings({ project, inUse }: { project: Workspace; inUse: boolea
 
       <div className="mt-6 border-t-2 border-ink/5 pt-5">
         <div className="text-sm font-black">Pronunciations</div>
-        <p className="mt-0.5 text-[13px] text-ink/60">Names and words the narrator should get right. Write “How to say it” the way it sounds. Used by the narrator of every flow in Record an app; other tools follow in a later update.</p>
+        <p className="mt-0.5 text-[13px] text-ink/60">Names and words the narrator should get right. Write “How to say it” the way it sounds. Used by the narrator of every video in Create, Record an app and Market my business.</p>
         {rows.length > 0 && (
           <div className="mt-3 grid grid-cols-[1fr_1fr_1.4fr_auto] items-center gap-2">
             <span className="text-[11px] font-black uppercase tracking-wide text-ink/40">Word or name</span>

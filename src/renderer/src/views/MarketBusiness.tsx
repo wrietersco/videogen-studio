@@ -1,4 +1,6 @@
-import { ProjectLabel } from '../components/workspace'
+import { ProjectLabel, useInProject } from '../components/workspace'
+import { MoveToProjectDialog } from '../components/MoveToProject'
+import { workspaceOf } from '@shared/workspace'
 import { confirmDelete, SavedTo } from '../components/OutputFolder'
 import { useEffect, useRef, useState } from 'react'
 import { api, type BusinessProfile, type MarketEvent, type MarketJob, type MarketRunRecord, type MarketStage, type VideoCard } from '../api'
@@ -54,7 +56,11 @@ const FILM_STAGES: Array<{ id: MarketStage; label: string }> = [
 type Draft = { title?: string; problem?: string; solution?: string; cta?: string; brief?: string }
 
 export default function MarketBusiness({ onOpenSettings }: { onOpenSettings: () => void }) {
-  const [businesses, setBusinesses] = useState<BusinessProfile[]>([])
+  const [allBusinesses, setBusinesses] = useState<BusinessProfile[]>([])
+  /** only the current project's businesses; follows the project switcher */
+  const { shown, state: wsState, current: wsCurrent } = useInProject(allBusinesses)
+  const businesses = shown ?? []
+  const [moving, setMoving] = useState(false)
   const [runs, setRuns] = useState<MarketRunRecord[]>([])
   const [ai, setAi] = useState<{ available: boolean; reason?: string }>({ available: true })
   const [sel, setSel] = useState<string>('')
@@ -73,12 +79,21 @@ export default function MarketBusiness({ onOpenSettings }: { onOpenSettings: () 
         setBusinesses(s.businesses)
         setRuns(s.runs)
         setAi(s.ai)
-        const cur = formRef.current.sel
-        if (cur && s.businesses.some((b) => b.id === cur)) return
-        setSel(s.businesses[0]?.id ?? '')
-        setDomain(s.businesses[0]?.domain ?? '')
       })
       .catch(() => undefined)
+
+  // the open business follows the project switcher: one of another project is closed, and the first of this one opens
+  const shownKey = businesses.map((b) => b.id).join('|')
+  useEffect(() => {
+    if (!wsState || (live && !live.finished)) return
+    const cur = formRef.current.sel
+    if (cur && businesses.some((b) => b.id === cur)) return
+    setSel(businesses[0]?.id ?? '')
+    setDomain(businesses[0]?.domain ?? '')
+    setLive(null)
+    setSiteMd(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownKey, wsState?.activeId])
 
   useEffect(() => {
     void refresh()
@@ -177,6 +192,12 @@ export default function MarketBusiness({ onOpenSettings }: { onOpenSettings: () 
         <p className="mt-1 max-w-3xl text-[15px] text-ink/60">
           Type your website address. We read your pages, take your brand, and write problem–solution video ideas you can edit. One button turns any idea into a short film — the engine picks the elements (animated scenes, AI pictures, AI clips, voice, music) itself.
         </p>
+
+        {wsState && !businesses.length && sel === '' && (
+          <div className="mt-4 rounded-2xl border-2 border-dashed border-ink/15 p-4 text-center text-sm text-ink/55" data-testid="empty-project">
+            No businesses in {wsCurrent?.name ?? 'this project'} yet. Type a website address below to add one.
+          </div>
+        )}
 
         {/* saved businesses */}
         <div className="mt-5 flex flex-wrap items-center gap-2">
@@ -444,7 +465,10 @@ export default function MarketBusiness({ onOpenSettings }: { onOpenSettings: () 
           )}
 
           {profile && (
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              <button disabled={running} onClick={() => setMoving(true)} title="Move this business to another project" className="btn-ghost !px-4 !py-1.5 !text-sm">
+                ➜ Move to project…
+              </button>
               <button
                 disabled={running}
                 onClick={async () => {
@@ -465,6 +489,22 @@ export default function MarketBusiness({ onOpenSettings }: { onOpenSettings: () 
           )}
         </div>
       </div>
+      {moving && profile && wsState && (
+        <MoveToProjectDialog
+          what="business"
+          name={profile.name || profile.domain}
+          projects={wsState.workspaces}
+          fromId={workspaceOf(profile, wsState.workspaces.map((w) => w.id))}
+          onClose={() => setMoving(false)}
+          onMove={async (to) => {
+            const r = await api.market.move(profile.id, to)
+            if (!r.ok) return r.error
+            setMoving(false)
+            await refresh()
+            return null
+          }}
+        />
+      )}
     </div>
   )
 }

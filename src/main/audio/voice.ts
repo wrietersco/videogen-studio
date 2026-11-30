@@ -5,6 +5,7 @@ import type { SpeechProvider, VoiceCache } from '../providers/types'
 import type { VideoSpec, VoiceTake } from '@shared/spec'
 import { decodeMono, SR } from './pcm'
 import { beatGrid } from './score'
+import { hasProjectVoice, toneWithProject, type ProjectVoice } from '@shared/projectVoice'
 
 /**
  * Voice-first timing. Narration is synthesized before composing, measured
@@ -46,10 +47,13 @@ function linesByScene(spec: VideoSpec): Map<string, string> {
  * Synthesize (or reuse) every scene's take, then fit scene durations to the
  * voice. Mutates and returns `spec`. No TTS-capable provider → unchanged.
  */
-export async function narrate(spec: VideoSpec, provider: SpeechProvider | null, projectDir: string, cache?: VoiceCache, targetSec?: number): Promise<VideoSpec> {
+export async function narrate(spec: VideoSpec, provider: SpeechProvider | null, projectDir: string, cache?: VoiceCache, targetSec?: number, project?: ProjectVoice): Promise<VideoSpec> {
   const lines = linesByScene(spec)
   if (!provider || lines.size === 0) return spec
-  const voice = spec.voice && provider.voices.includes(spec.voice.id) ? spec.voice : defaultVoice(spec, provider)
+  const fallback = defaultVoice(spec, provider)
+  const chosen = spec.voice && provider.voices.includes(spec.voice.id) ? spec.voice : fallback
+  // the project's voice direction and pronunciations ride on the house tone; a project with nothing to add changes nothing
+  const voice = hasProjectVoice(project) ? { id: chosen.id, tone: toneWithProject(fallback.tone, project) } : chosen
   spec.voice = voice
   const dir = join(projectDir, 'assets', 'audio')
   mkdirSync(dir, { recursive: true })

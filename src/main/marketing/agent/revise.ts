@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import type { ProjectVoice } from '@shared/projectVoice'
 import { join } from 'node:path'
 import type { LLMProvider, SpeechProvider } from '../../providers/types'
 import type { DecisionAnswer, DecisionRequest, JobAssignment, MusicSpec } from '@shared/agentBrief'
@@ -851,6 +852,8 @@ export interface ReviseInput {
   maxClips: number
   hooks: MarketPariHooks
   filmmaker?: typeof runMarketingFilm
+  /** the project's voice, passed on to the film */
+  voice?: ProjectVoice
   signal?: AbortSignal
   progress: (stage: MarketStage, message: string) => void
   log?: (m: string) => void
@@ -929,6 +932,7 @@ export async function reviseFilm(inp: ReviseInput): Promise<ReviseOutcome> {
     plan: applied.filmPlan,
     assignment: applied.assignment,
     reuse: applied.reuse,
+    voice: inp.voice,
     signal: inp.signal,
     progress: inp.progress,
     log: inp.log

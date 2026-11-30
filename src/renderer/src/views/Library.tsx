@@ -3,13 +3,20 @@ import { CopyChoice, SavedTo, useCopyChoice } from '../components/OutputFolder'
 import { api, type ProjectMeta } from '../api'
 import { VideoFeedback } from '../components/VideoFeedback'
 import { EmptyState } from '../components/ui'
+import { MoveToProjectDialog } from '../components/MoveToProject'
+import { ProjectLabel, useInProject } from '../components/workspace'
 import { CostToggle } from '../components/CostReceipt'
 import { useInsider } from '../components/Account'
 import { fmtUsd } from '@shared/pricing'
+import { workspaceOf } from '@shared/workspace'
 
 export default function Library({ onOpenEditor }: { onOpenEditor: (id?: string) => void }) {
   const [projects, setProjects] = useState<ProjectMeta[]>([])
   const [selected, setSelected] = useState<string | null>(null)
+  /** "This project" (default) or "All projects" */
+  const [everything, setEverything] = useState(false)
+  const [moving, setMoving] = useState<ProjectMeta | null>(null)
+  const { shown, state, current, nameOf } = useInProject(projects, everything)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const copyChoice = useCopyChoice('create', confirmDelete)
   const [rerendering, setRerendering] = useState<{ id: string; pct: number } | null>(null)
@@ -110,6 +117,17 @@ export default function Library({ onOpenEditor }: { onOpenEditor: (id?: string) 
           </button>
         </div>
 
+        <div className="mb-5 flex flex-wrap items-center gap-3">
+          <ProjectLabel />
+          <div role="group" aria-label="Which videos to show" className="inline-flex overflow-hidden rounded-full border-2 border-ink/10 text-xs font-bold">
+            {([[false, 'This project'], [true, 'All projects']] as const).map(([all, label]) => (
+              <button key={label} onClick={() => setEverything(all)} aria-pressed={everything === all} className={`px-3 py-1 ${everything === all ? 'bg-grape text-white' : 'bg-white text-ink/60 hover:bg-ink/5'}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {insider && erased && erased.videos > 0 && (
           <p className="mb-4 text-xs text-ink/55">
             🧾 {erased.videos} deleted video{erased.videos > 1 ? 's' : ''} cost {fmtUsd(erased.totalUsd)} — kept in your totals, nothing else is kept.
@@ -127,9 +145,14 @@ export default function Library({ onOpenEditor }: { onOpenEditor: (id?: string) 
             Go to ✨ Create, type an idea, and your first video will show up here.
           </EmptyState>
         )}
+        {projects.length > 0 && shown && shown.length === 0 && state && (
+          <EmptyState emoji="📁" title={`No videos in ${current?.name ?? 'this project'} yet`}>
+            Videos you make while this project is chosen show up here. Press “All projects” to see the rest.
+          </EmptyState>
+        )}
 
         <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-5">
-          {projects.map((p, idx) => {
+          {(shown ?? []).map((p, idx) => {
             const busyHere = rerendering?.id === p.id
             const st = statusInfo(p)
             const play = p.renders[0] ? () => api.playProject(p.id, p.renders[0].file) : undefined
@@ -148,6 +171,11 @@ export default function Library({ onOpenEditor }: { onOpenEditor: (id?: string) 
                   <div className="mt-1 truncate text-xs text-ink/55" title={p.title}>
                     🎬 {p.title}
                   </div>
+                  {everything && (
+                    <div className="mt-1 truncate text-[11px] font-bold text-grape" data-testid="card-project">
+                      📁 {nameOf(p)}
+                    </div>
+                  )}
                   <div className="mt-2.5 flex items-center gap-2 text-[11px] text-ink/55">
                     <span className={`rounded-full px-2 py-0.5 font-bold ${st.cls}`}>{st.text}</span>
                     <span className="ml-auto">{new Date(p.createdAt).toLocaleDateString()}</span>
@@ -214,6 +242,9 @@ export default function Library({ onOpenEditor }: { onOpenEditor: (id?: string) 
                     >
                       📁
                     </button>
+                    <button onClick={() => setMoving(p)} disabled={Boolean(rerendering)} title="Move this video to another project" className="btn-ghost !px-2.5 disabled:opacity-40">
+                      ➜ Move…
+                    </button>
                     <button
                       onClick={() => rerender(p.id)}
                       disabled={Boolean(rerendering)}
@@ -248,6 +279,23 @@ export default function Library({ onOpenEditor }: { onOpenEditor: (id?: string) 
           })}
         </div>
       </div>
+      {moving && state && (
+        <MoveToProjectDialog
+          what="video"
+          name={moving.prompt || moving.title}
+          projects={state.workspaces}
+          fromId={workspaceOf(moving, state.workspaces.map((w) => w.id))}
+          onClose={() => setMoving(null)}
+          onMove={async (to) => {
+            const r = await api.moveProject(moving.id, to)
+            if (!r.ok) return r.error
+            setMoving(null)
+            setToast(`Moved to ${state.workspaces.find((w) => w.id === to)?.name ?? 'the other project'}`)
+            await refresh()
+            return null
+          }}
+        />
+      )}
     </div>
   )
 }

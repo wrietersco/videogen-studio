@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { VideoSpec } from '@shared/spec'
 import type { ComposeResult } from '../composer'
 import { stampWorkspace } from '../../shared/workspace'
+import { withWorkspace } from '../workspace/move'
 import type { OutputCopy } from '../../shared/output'
 
 /**
@@ -162,6 +163,14 @@ export class ProjectStore {
   writeMeta(id: string, meta: ProjectMeta): void {
     meta.updatedAt = now()
     writeFileSync(join(this.dir(id), 'project.json'), JSON.stringify(meta, null, 2))
+  }
+
+  /** moves a video to another project (the person's explicit action only). Its files and copies stay where they are. */
+  move(id: string, target: string): boolean {
+    const meta = this.readMeta(id)
+    if (!meta) return false
+    this.writeMeta(id, withWorkspace(meta, target))
+    return true
   }
 
   setStatus(id: string, status: ProjectMeta['status'], error?: string): void {

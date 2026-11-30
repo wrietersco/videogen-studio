@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import type { ProjectVoice } from '@shared/projectVoice'
 import type { OutputCopy } from '../../shared/output'
 import { VideoSpec } from '@shared/spec'
 import type { SpecBrand, VideoBrief } from '@shared/spec'
@@ -272,8 +273,19 @@ export class Orchestrator {
     /** the provider code generation runs on (canvas code, custom scenes); defaults to the writing provider */
     private readonly codeProviderFor: () => LLMProvider = () => this.providerFor(),
     /** the provider image processing (vision) runs on; defaults to the writing provider */
-    private readonly visionProviderFor: () => LLMProvider = () => this.providerFor()
+    private readonly visionProviderFor: () => LLMProvider = () => this.providerFor(),
+    /** the voice and pronunciations of a project (by its id); absent = none */
+    private readonly projectVoiceFor?: (workspaceId: string | undefined) => ProjectVoice
   ) {}
+
+  /** the voice of the project this video belongs to (a re-render stays in its original project) */
+  private voiceOfProject(projectId: string): ProjectVoice | undefined {
+    try {
+      return this.projectVoiceFor?.(this.store.readMeta(projectId)?.workspaceId)
+    } catch {
+      return undefined
+    }
+  }
 
   /** narrator: the media router's choice, else any provider that speaks (legacy OpenAI voices) */
   private speech(): SpeechProvider | null {
@@ -596,7 +608,8 @@ export class Orchestrator {
         durationHintSec: opts.durationHintSec,
         sceneCount: opts.sceneCount,
         sceneSec: opts.sceneSec,
-        videoBrief: opts.video
+        videoBrief: opts.video,
+        voice: this.voiceOfProject(projectId)
       })
     } catch (err) {
       this.store.setStatus(projectId, 'error', String(err))
@@ -1252,7 +1265,7 @@ export class Orchestrator {
       const speech = this.speech()
       const before = spec.durationSec
       if (!preserveTiming || !canReuseNarrationTiming(spec, this.store.dir(projectId))) {
-        await narrate(spec, speech, this.store.dir(projectId), speech && this.media ? this.media.voiceCache(projectId, speech) : undefined, targetSec)
+        await narrate(spec, speech, this.store.dir(projectId), speech && this.media ? this.media.voiceCache(projectId, speech) : undefined, targetSec, this.voiceOfProject(projectId))
       } else {
         this.store.appendEvent(projectId, 'voice: reused saved narration and scene timings')
       }
@@ -1390,7 +1403,8 @@ export class Orchestrator {
       const planner = new Planner(this.providerFor())
       spec = await planner.plan({
         userPrompt: meta.prompt,
-        platform: meta.platform as VideoSpec['platform']
+        platform: meta.platform as VideoSpec['platform'],
+        voice: this.voiceOfProject(projectId)
       })
       const brand = readProjectBrand(this.store.dir(projectId))
       if (brand) spec = applyBrand({ ...spec, brand })

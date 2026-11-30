@@ -44,6 +44,7 @@ const api = {
   getProjectUsage: (id: string) => ipcRenderer.invoke('project:usage', id),
   listProjects: () => ipcRenderer.invoke('projects:list'),
   getProject: (id: string) => ipcRenderer.invoke('project:get', id),
+  moveProject: (id: string, workspaceId: string) => ipcRenderer.invoke('project:move', id, workspaceId),
   deleteProject: (id: string, removeCopy?: boolean) => ipcRenderer.invoke('project:delete', id, removeCopy),
   erasedSpend: () => ipcRenderer.invoke('usage:erased'),
   revealProject: (id: string, filePath?: string) => ipcRenderer.invoke('project:reveal', id, filePath),
@@ -145,6 +146,7 @@ const api = {
     cancel: () => ipcRenderer.invoke('footage:cancel'),
     removeEdit: (id: string, editId: string, removeCopy?: boolean) => ipcRenderer.invoke('footage:removeEdit', id, editId, removeCopy),
     remove: (id: string) => ipcRenderer.invoke('footage:delete', id),
+    move: (id: string, workspaceId: string) => ipcRenderer.invoke('footage:move', id, workspaceId),
     play: (file: string) => ipcRenderer.invoke('footage:play', file),
     reveal: (file: string) => ipcRenderer.invoke('footage:reveal', file),
     onEvent: (cb: (event: unknown) => void) => {
@@ -218,6 +220,7 @@ const api = {
     runUsage: (runId: string) => ipcRenderer.invoke('market:runUsage', runId),
     removeRun: (runId: string, removeCopy?: boolean) => ipcRenderer.invoke('market:removeRun', runId, removeCopy),
     remove: (id: string) => ipcRenderer.invoke('market:remove', id),
+    move: (id: string, workspaceId: string) => ipcRenderer.invoke('market:move', id, workspaceId),
     onEvent: (cb: (event: unknown) => void) => {
       const listener = (_e: unknown, payload: unknown) => cb(payload)
       ipcRenderer.on('market:event', listener)

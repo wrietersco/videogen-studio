@@ -181,6 +181,7 @@ declare global {
       getProjectUsage: (id: string) => Promise<ProjectUsage>
       listProjects: () => Promise<ProjectMeta[]>
       getProject: (id: string) => Promise<ProjectView>
+      moveProject: (id: string, workspaceId: string) => Promise<{ ok: true } | { ok: false; error: string }>
       deleteProject: (id: string, removeCopy?: boolean) => Promise<{ ok: boolean; error?: string; assets?: number; files?: number; copyError?: string; trashed?: number }>
       erasedSpend: () => Promise<{ videos: number; totalUsd: number; savedUsd: number; byKind: Record<string, number> }>
       revealProject: (id: string, filePath?: string) => Promise<boolean>
@@ -256,6 +257,7 @@ declare global {
         status: () => Promise<{ projectId: string; kind: 'scan' | 'understand' | 'render' } | null>
         capabilities: () => Promise<{ ai: boolean }>
         list: () => Promise<FootageSummary[]>
+        move: (id: string, workspaceId: string) => Promise<{ ok: true } | { ok: false; error: string }>
         get: (id: string) => Promise<FootageProject | null>
         posters: (id: string) => Promise<Record<string, string>>
         pickFolders: () => Promise<string[]>
@@ -353,6 +355,7 @@ declare global {
         runUsage: (runId: string) => Promise<ProjectUsage>
         removeRun: (runId: string, removeCopy?: boolean) => Promise<{ ok: boolean; error?: string; copyError?: string; trashed?: number }>
         remove: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>
+        move: (id: string, workspaceId: string) => Promise<{ ok: true } | { ok: false; error: string }>
         onEvent: (cb: (event: MarketEvent) => void) => () => void
       }
       feedback: {

@@ -1,4 +1,5 @@
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { toneWithProject, writerNote, type ProjectVoice } from '@shared/projectVoice'
 import { join } from 'node:path'
 import { renderScene, pickMotif, type Motif } from '../appRecon/scenes'
 import { voiceLine, neutralProblemTitle, problemLineOk } from '../appRecon/narrate'
@@ -67,6 +68,8 @@ export interface FilmInput {
   log?: (m: string) => void
   /** a revision: the parts of an earlier film to use again (its script, voice lines, pictures, music and caption look) */
   reuse?: FilmReuse
+  /** the project's voice: its direction when the brief gave none, and its terms to say right (always) */
+  voice?: ProjectVoice
 }
 
 export interface FilmResult {
@@ -225,7 +228,7 @@ function headlineOf(line: string): string {
 }
 
 /** the writer's script: one story from trouble to answer, grounded in the profile, carrying each point the plan asks for */
-async function writeScript(card: VideoCard, p: BusinessProfile, chat: LLMProvider, plan: MarketPlan, max: number, notes: string[]): Promise<Script> {
+async function writeScript(card: VideoCard, p: BusinessProfile, chat: LLMProvider, plan: MarketPlan, max: number, notes: string[], voice?: ProjectVoice): Promise<Script> {
   const stock = stockScript(card, p, plan, max)
   const service = card.serviceIdx !== undefined ? p.services[card.serviceIdx] : undefined
   const facts = [p.about, ...(service ? [`${service.name}: ${service.summary}`, ...service.benefits.map((b) => `Benefit: ${b}`)] : p.services.slice(0, 2).map((s) => `${s.name}: ${s.summary}`))].slice(0, 8)
@@ -235,7 +238,8 @@ async function writeScript(card: VideoCard, p: BusinessProfile, chat: LLMProvide
   const r = await chat.generateJSON<{ hook?: string; problemHeadline: string; problemLine: string; beats: Array<{ headline: string; line: string; chapter: string }>; close: string }>({
     system:
       `You write the voice-over of a ${secs}-second problem–solution brand film${plan.voice.language ? `, spoken in ${plan.voice.language}` : ''}. Plain, ${plan.voice.tone ?? 'warm, confident'} spoken words; no jargon, no hype words, no invented claims or numbers. The problem is the customer's everyday trouble in their own words — it never names the business or any service. The answer then arrives, concretely, and the last line is the business name with one small next step.` +
-      (plan.avoid.length ? ` NEVER mention or hint at: ${plan.avoid.join(', ')}.` : ''),
+      (plan.avoid.length ? ` NEVER mention or hint at: ${plan.avoid.join(', ')}.` : '') +
+      (writerNote(voice) ? ` ${writerNote(voice)}` : ''),
     prompt:
       `Business: ${p.name} — ${p.tagline}\nWhat it does: ${p.about}\nTrue facts to draw on (information only):\n${facts.map((f) => `- ${f}`).join('\n')}\n\nThe video concept:\nTitle: ${card.title}\nThe customer's trouble: ${plan.problem.say}\nThe answer: ${card.solution}\nNext step: ${plan.close.cta}\n${plan.audience ? `For: ${plan.audience}\n` : ''}\n` +
       `The beats, in this order — write exactly ${n}, one per point, each carrying that point in your own warm words (keep any specific words the person gave):\n${stock.beats.map((b, i) => `${i + 1}. ${plan.points.find((x) => x.id === b.pointId)?.say ?? b.line}`).join('\n')}\n\n` +
@@ -514,6 +518,8 @@ export async function runMarketingFilm(inp: FilmInput): Promise<FilmResult> {
     inp.plan ??
     planFromCard({ brief: '', business: { name: p.name, tagline: p.tagline, about: p.about, services: p.services }, card: { title: card.title, problem: card.problem, solution: card.solution, cta: card.cta, serviceIdx: card.serviceIdx, targetSec: card.targetSec, platform: card.platform } })
   const speech = inp.assignment?.voice === 'none' || plan.voice.none ? null : inp.speech
+  // the person's own tone in the brief wins; the project's direction only fills in when there is none, its terms always go along
+  const projectPart: ProjectVoice | undefined = inp.voice ? { ...inp.voice, direction: plan.voice.tone ? undefined : inp.voice.direction } : undefined
   const noClips = inp.assignment?.video === 'none' || inp.assignment?.video === 'skip'
   const targetSec = plan.targetSec ?? card.targetSec
   // the frame: where it will be posted (the brief wins over the card; wide when none is chosen)
@@ -533,7 +539,7 @@ export async function runMarketingFilm(inp: FilmInput): Promise<FilmResult> {
   let written = !!inp.reuse?.script
   if (inp.chat && !inp.reuse?.script) {
     try {
-      script = await writeScript(card, p, inp.chat, plan, maxBeats, notes)
+      script = await writeScript(card, p, inp.chat, plan, maxBeats, notes, projectPart)
       written = true
     } catch (err) {
       say(`the writer could not write the script (${(err as Error).message.slice(0, 80)}); the plan's own words are used`)
@@ -548,7 +554,7 @@ export async function runMarketingFilm(inp: FilmInput): Promise<FilmResult> {
 
   // ------------------------------------------------------------ the voice
   inp.progress('voice', 'Recording the voice-over')
-  const tone = `${plan.voice.tone ? plan.voice.tone.replace(/^./, (c) => c.toUpperCase()) : 'Confident, warm'} brand-film narrator. Clear and engaging, at an unhurried pace${plan.voice.tone ? '' : ', with a smile in the voice'}.${plan.voice.language ? ` Speak in ${plan.voice.language}.` : ''}`
+  const tone = toneWithProject(`${plan.voice.tone ? plan.voice.tone.replace(/^./, (c) => c.toUpperCase()) : 'Confident, warm'} brand-film narrator. Clear and engaging, at an unhurried pace${plan.voice.tone ? '' : ', with a smile in the voice'}.${plan.voice.language ? ` Speak in ${plan.voice.language}.` : ''}`, projectPart)
   const spokenSec = (pcm: Float32Array, text: string) => (pcm.length ? pcm.length / SR : readSec(text))
   // a line said before in the same words and tone is used again (a revision); every other line is said now
   const voices: FilmVoiceRecord[] = []

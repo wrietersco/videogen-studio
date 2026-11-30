@@ -1,4 +1,6 @@
-import { ProjectLabel } from '../components/workspace'
+import { ProjectLabel, useInProject } from '../components/workspace'
+import { MoveToProjectDialog } from '../components/MoveToProject'
+import { workspaceOf } from '@shared/workspace'
 import { confirmDelete, SavedTo } from '../components/OutputFolder'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useInsider } from '../components/Account'
@@ -78,8 +80,19 @@ export default function Footage({ onOpenSettings }: { onOpenSettings: () => void
     void refresh()
   }, [refresh])
 
+  // only the current project's footage projects are listed; switching projects closes one that belongs elsewhere
+  const { shown, state } = useInProject(projects)
+  const activeId = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!state) return
+    const changed = activeId.current !== undefined && activeId.current !== state.activeId
+    activeId.current = state.activeId
+    if (changed && openId && shown && !shown.some((p) => p.id === openId)) setOpenId(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state?.activeId])
+
   if (openId) return <ProjectView key={openId} id={openId} onBack={() => { setOpenId(null); void refresh() }} onOpenSettings={onOpenSettings} />
-  return <ProjectList projects={projects} onOpen={setOpenId} onChanged={refresh} />
+  return <ProjectList projects={shown} onOpen={setOpenId} onChanged={refresh} />
 }
 
 // ------------------------------------------------------------------ list + create
@@ -89,6 +102,8 @@ function ProjectList({ projects, onOpen, onChanged }: { projects: FootageSummary
   const [name, setName] = useState('')
   const [folders, setFolders] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [moving, setMoving] = useState<FootageSummary | null>(null)
+  const { state, current } = useInProject(projects)
 
   const pick = async () => {
     const picked = await api.footage.pickFolders()
@@ -163,6 +178,9 @@ function ProjectList({ projects, onOpen, onChanged }: { projects: FootageSummary
                 <button onClick={() => onOpen(p.id)} className="btn-primary !px-4 !py-1.5 !text-sm">
                   Open
                 </button>
+                <button onClick={() => setMoving(p)} title="Move this footage project to another project" className="btn-ghost !py-1.5 !text-sm">
+                  ➜ Move…
+                </button>
                 <button
                   onClick={async () => {
                     if (!window.confirm(`Delete the footage project “${p.name}”?\n\nThis removes its notes and the videos you made with it. Your original video files are not touched.`)) return
@@ -176,9 +194,25 @@ function ProjectList({ projects, onOpen, onChanged }: { projects: FootageSummary
               </div>
             </div>
           ))}
-          {projects && !projects.length && !creating && <div className="rounded-2xl border-2 border-dashed border-ink/15 p-8 text-center text-sm text-ink/50 md:col-span-2 xl:col-span-3">No footage projects yet. Create one to get started.</div>}
+          {projects && !projects.length && !creating && <div className="rounded-2xl border-2 border-dashed border-ink/15 p-8 text-center text-sm text-ink/50 md:col-span-2 xl:col-span-3">{current ? `No footage projects in ${current.name} yet. Create one to get started.` : 'No footage projects yet. Create one to get started.'}</div>}
         </div>
       </div>
+      {moving && state && (
+        <MoveToProjectDialog
+          what="footage project"
+          name={moving.name}
+          projects={state.workspaces}
+          fromId={workspaceOf(moving, state.workspaces.map((w) => w.id))}
+          onClose={() => setMoving(null)}
+          onMove={async (to) => {
+            const r = await api.footage.move(moving.id, to)
+            if (!r.ok) return r.error
+            setMoving(null)
+            onChanged()
+            return null
+          }}
+        />
+      )}
     </div>
   )
 }

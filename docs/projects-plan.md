@@ -71,14 +71,14 @@ own "footage projects").
   - [x] Per-flow voice: "project voice" (default) / "project voice + extra notes" / "own voice"
   - [x] Import a product map: checked, optionally compared with the live app, one draft flow per job
 - [x] Record an app narration uses the project's voice personality and pronunciations
-- [ ] The same for Create, Edit footage and Market
+- [x] The same for Create and Market (phase 2.3). Edit footage has no narration (it keeps the voices in the person's own videos), so it has nothing to add
 - [x] Managed output folder (phase 2.2)
   - [x] App-owned subfolder per tool
   - [x] Watch for changes made in Explorer
   - [x] Delete to the Recycle Bin
   - [x] Warn when the drive is missing; never silently fall back to C:
-- [ ] Link Create, Edit footage and Market my business to projects (filtering and moving work)
-- [ ] My videos: show and filter by project
+- [x] Link Create, Edit footage and Market my business to projects (filtering and moving work) (phase 2.3)
+- [x] My videos: show and filter by project (phase 2.3)
 - [ ] Per project: brand kit, shared sign-in, defaults
 - [x] Import a product map (phase 2.1)
 - [ ] "Discover flows" automatically
@@ -141,3 +141,26 @@ own "footage projects").
 - Settings stay in the app's data. Old records are never rewritten on read.
 - Not yet: nothing is copied for a Create video until the render finishes (a re-render adds another copy); deleting a whole
   flow, footage project or business does not touch copies of its videos; Edit footage and Market were not driven in the real app.
+
+## Linking the other tools (phase 2.3)
+
+| What | Where |
+| --- | --- |
+| Filter hook (`useInProject`), Move dialog | `components/workspace.tsx`, `components/MoveToProject.tsx` |
+| Move rules (`moveTargetOf`, `withWorkspace`) | `src/main/workspace/move.ts` |
+| Store `move`: Create `project:move`, Footage `footage:move`, Market `market:move` | each store and its IPC |
+| The project's voice for narration (`projectVoiceOf`, `toneWithProject`, `writerNote`) | `src/shared/projectVoice.ts` |
+
+- **Filtering is at read time, in the screen** (`inWorkspace` with the known ids), so it follows the switcher live and nothing is
+  rewritten. **My videos** (the list of Create videos) has a "This project / All projects" switch (default This project); on
+  All projects each card names its project. The Create screen itself does not list earlier videos.
+- **New work:** Create (every path goes through `startGenerate`, which fixes the project at the click; re-render, resume and
+  "change this video" never create a record and keep the original project), footage projects, business profiles (typed or
+  crawled: both go through `MarketingStore.save`). The same website in two projects is now two businesses: a business is matched
+  by domain only inside its own project.
+- **Move to project…** is on a My videos card, a footage project card and a business. Only the person's click moves anything;
+  moving to Personal clears the id. Copies already in an output folder stay where they are (the dialog says so).
+- **Voice:** Create passes the project's direction and pronunciations to the narration writer (`narratorNote` in the plan request)
+  and to the voice model (`narrate`); the project is read from the video's own `workspaceId`, so a re-render keeps its voice.
+  Market uses the project's direction only when the brief gave no tone of its own; pronunciations always go along. Create has no
+  per-video voice setting, so the project's direction is always used there. Edit footage does not narrate.

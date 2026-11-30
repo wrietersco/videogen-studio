@@ -1,4 +1,7 @@
 import { app, BrowserWindow, ipcMain, safeStorage, shell, Tray, Menu, nativeImage } from 'electron'
+import { moveTargetOf } from './workspace/move'
+import { projectVoiceOf, type ProjectVoice } from '../shared/projectVoice'
+import { workspaceOf } from '../shared/workspace'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs'
@@ -65,6 +68,22 @@ registerAssetScheme()
 const workspaces = new WorkspaceStore(workspacesDir)
 /** the workspace new work joins (settings are read when asked, after they have loaded) */
 const currentWorkspace = (): string => activeWorkspace(workspaces, settings.activeWorkspaceId)
+/** a project's narrator direction and pronunciations (a record with no project reads as Personal; an unreadable file adds nothing) */
+const workspaceVoice = (workspaceId: string | undefined, own?: string): ProjectVoice => {
+  try {
+    return projectVoiceOf(workspaces.get(workspaceOf({ workspaceId })), own)
+  } catch {
+    return { pronunciations: [] }
+  }
+}
+/** the project a Move goes to: Personal or a project that exists and is not archived (null = not available) */
+const moveTarget = (id: unknown): string | null => {
+  try {
+    return moveTargetOf(workspaces, id)
+  } catch {
+    return null
+  }
+}
 const store = new ProjectStore(projectsDir, currentWorkspace)
 /** finished videos are copied into their project's output folder (never throws; no folder means no copy) */
 const deliver: Deliver = async (input) => {
@@ -436,7 +455,7 @@ function makeRun(asProgrammatic: boolean): JobRun {
     autoImageProvider: image,
     onDecision: (projectId, message) => { if (store.readMeta(projectId)) store.appendEvent(projectId, `media · ${message}`) }
   })
-  run.orch = new Orchestrator(store, text, image, run.media, code, vision)
+  run.orch = new Orchestrator(store, text, image, run.media, code, vision, workspaceVoice)
   return run
 }
 
@@ -824,6 +843,18 @@ function registerIpc(): void {
 
   ipcMain.handle('project:state', (_e, id: string) => store.readState(id))
 
+  /** moves a video to another project: only ever done here, on the person's say-so (its output-folder copies stay where they are) */
+  ipcMain.handle('project:move', (_e, id: unknown, workspaceId: unknown) => {
+    const target = moveTarget(workspaceId)
+    if (!target) return { ok: false as const, error: 'That project is not available' }
+    if (typeof id !== 'string' || [...jobs.values()].some((j) => jobProject(j) === id)) return { ok: false as const, error: 'This video is being made right now — stop it first' }
+    try {
+      return store.move(id, target) ? { ok: true as const } : { ok: false as const, error: 'That video no longer exists' }
+    } catch (err) {
+      return { ok: false as const, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+
   ipcMain.handle('project:delete', async (_e, id: string, removeCopy?: unknown) => {
     if ([...jobs.values()].some((j) => jobProject(j) === id)) {
       return { ok: false, error: 'This project is currently generating — stop it first' }
@@ -1003,6 +1034,7 @@ if (headlessFile) {
     registerReferenceIpc()
     const claimCopies: OutputService['claim'] = (tool, id) => outputService?.claim(tool, id) ?? (async () => ({ trashed: 0 }))
     registerFootageIpc({
+      moveTarget,
       claimCopies,
       store: footageStore,
       service: footage,
@@ -1090,6 +1122,8 @@ if (headlessFile) {
     marketingStore.markInterrupted()
     registerMarketingIpc({
       store: marketingStore,
+      voice: (workspaceId) => workspaceVoice(workspaceId),
+      moveTarget,
       deliver,
       claimCopies,
       emit,

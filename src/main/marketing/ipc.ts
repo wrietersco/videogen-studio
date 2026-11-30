@@ -1,4 +1,5 @@
 import { BrowserWindow, ipcMain, Notification, shell } from 'electron'
+import type { ProjectVoice } from '../../shared/projectVoice'
 import type { OutputService } from '../workspace/outputIpc'
 import type { Deliver } from '../workspace/output'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -40,6 +41,10 @@ export interface MarketingIpcDeps {
   /** whether the AI writer and voice may be used on this account, and if not, why */
   ai: () => { available: boolean; reason?: string }
   providers: () => { chat: LLMProvider | null; speech: SpeechProvider | null }
+  /** the narrator direction and pronunciations of the project a business belongs to */
+  voice?: (workspaceId: string | undefined) => ProjectVoice
+  /** the project a Move may go to (null = not available) */
+  moveTarget?: (id: unknown) => string | null
   /** runs work that calls AI models as one AI video of the person's plan */
   aiJob: <T>(projectKey: string, title: string, fn: () => Promise<T>) => Promise<T>
   /** the AI clip, picture and music models for one run, or null when none is available */
@@ -98,7 +103,8 @@ export function registerMarketingIpc(d: MarketingIpcDeps): void {
     const v = normalizeDomain(domain)
     if (!v.ok) return v
     if (current || d.isBusy()) return fail('Another job is running. Wait for it to finish, then try again.')
-    const existing = d.store.list().find((p) => p.domain === v.host)
+    // the same site in another project is a separate business there
+    const existing = d.store.findByDomain(v.host)
     const id = existing?.id ?? rid('biz', 6)
     const now = new Date().toISOString()
     const profile: BusinessProfile = existing
@@ -257,6 +263,7 @@ export function registerMarketingIpc(d: MarketingIpcDeps): void {
         profile,
         chat,
         speech: useAi ? d.providers().speech : null,
+        voice: d.voice?.(profile.workspaceId),
         tools,
         aiMusic: !!tools?.music,
         maxClips,
@@ -351,6 +358,7 @@ export function registerMarketingIpc(d: MarketingIpcDeps): void {
       reviseFilm({
         prev, request, runDir, profile, card, chat,
         speech: useAi ? d.providers().speech : null,
+        voice: d.voice?.(profile.workspaceId),
         tools, maxClips: d.maxClips(), hooks,
         filmmaker: d.filmmaker,
         signal: current?.abort.signal,
@@ -481,6 +489,19 @@ export function registerMarketingIpc(d: MarketingIpcDeps): void {
       }
       const gone = await release?.(removeCopy !== false)
       return { ok: true as const, usage, ...(gone?.error ? { copyError: gone.error } : {}), ...(gone?.trashed ? { trashed: gone.trashed } : {}) }
+    } catch (err) {
+      return fail(err)
+    }
+  })
+
+  /** moves a business to another project: only ever done here, on the person's say-so */
+  ipcMain.handle('market:move', (_e, id: unknown, workspaceId: unknown) => {
+    if (!isBusinessId(id)) return fail('Invalid business')
+    const target = d.moveTarget?.(workspaceId)
+    if (!target) return fail('That project is not available')
+    if (current?.businessId === id) return fail('This business is busy. Stop the job first.')
+    try {
+      return d.store.move(id, target) ? { ok: true as const } : fail('That business no longer exists')
     } catch (err) {
       return fail(err)
     }
