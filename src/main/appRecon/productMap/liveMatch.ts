@@ -15,6 +15,7 @@ export type NotOpenedReason =
   | 'off-site'
   | 'navigation-failed'
   | 'http-error'
+  | 'browser-check'
   | 'redirected'
   | 'sign-in-required'
 
@@ -161,8 +162,23 @@ const REASONS: Record<NotOpenedReason, string> = {
   'off-site': 'on another site',
   'navigation-failed': 'did not load',
   'http-error': 'answered with an error',
+  'browser-check': 'stayed on a "checking your browser" page',
   redirected: 'sent somewhere else',
   'sign-in-required': 'need a sign-in'
+}
+
+/**
+ * What to do with an answer: a "checking your browser" page often comes with a 403 or 503, so those (and any page that looks like
+ * a challenge) are given time to clear before the page is called an error.
+ */
+export function answerStep(status: number | undefined, looksLikeChallenge: boolean): 'ok' | 'wait' | 'error' {
+  if (looksLikeChallenge || status === 403 || status === 503 || status === 429) return 'wait'
+  return status !== undefined && status >= 400 ? 'error' : 'ok'
+}
+
+/** after waiting: a challenge that cleared is the app (whatever status the challenge itself had); one that did not is not */
+export function afterWait(cleared: boolean): 'ok' | 'browser-check' {
+  return cleared ? 'ok' : 'browser-check'
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`

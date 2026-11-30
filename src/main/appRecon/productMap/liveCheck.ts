@@ -1,6 +1,7 @@
 import type { Dialog, Page } from 'puppeteer-core'
 import type { ProductControl, ProductMap, ProductPage } from '@shared/productMap'
-import { findLabel, pageAddress, summarize, totalsOf, wentElsewhere, type Candidate, type LiveControl, type LivePage, type LiveReport } from './liveMatch'
+import { isInterstitial, passInterstitial } from '../explore'
+import { afterWait, answerStep, findLabel, pageAddress, summarize, totalsOf, wentElsewhere, type Candidate, type LiveControl, type LivePage, type LiveReport } from './liveMatch'
 
 export * from './liveMatch'
 
@@ -20,6 +21,8 @@ export interface LiveCheckOptions {
   settleMs?: number
   /** the second look, for a page that draws late, waits this long first */
   retryMs?: number
+  /** how long a "checking your browser" page may take to let the browser through */
+  challengeMs?: number
   onPage?: (page: LivePage, index: number, total: number) => void
   signal?: AbortSignal
 }
@@ -118,7 +121,7 @@ async function lookFor(page: Page, controls: ProductControl[]): Promise<{ contro
   return { controls: results, passwordShowing }
 }
 
-async function checkPage(page: Page, mapped: ProductPage, baseUrl: string, o: Required<Pick<LiveCheckOptions, 'timeoutMs' | 'settleMs' | 'retryMs'>> & Pick<LiveCheckOptions, 'login'>): Promise<LivePage> {
+async function checkPage(page: Page, mapped: ProductPage, baseUrl: string, o: Required<Pick<LiveCheckOptions, 'timeoutMs' | 'settleMs' | 'retryMs' | 'challengeMs'>> & Pick<LiveCheckOptions, 'login'>): Promise<LivePage> {
   const head = { id: mapped.id, name: mapped.name, route: mapped.route }
   const notOpened = (reason: NonNullable<LivePage['reason']>, detail?: string, url?: string): LivePage => ({
     ...head,
@@ -137,7 +140,16 @@ async function checkPage(page: Page, mapped: ProductPage, baseUrl: string, o: Re
     // from a blank page, so an address that differs only after the # is still loaded afresh
     await page.goto('about:blank')
     const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: o.timeoutMs })
-    if (response && response.status() >= 400) return notOpened('http-error', `HTTP ${response.status()}`, url)
+    const status = response?.status()
+    const step = answerStep(status, await isInterstitial(page))
+    if (step === 'error') return notOpened('http-error', `HTTP ${status}`, url)
+    if (step === 'wait') {
+      // a "checking your browser" page: give it time to let the browser through, then look at the page it was guarding
+      const cleared = await passInterstitial(page, o.challengeMs)
+      if (afterWait(cleared) !== 'ok') return notOpened('browser-check', status ? `HTTP ${status}` : undefined, url)
+      const now = page.url()
+      if (now === 'about:blank') return notOpened('navigation-failed', undefined, url)
+    }
     await settle()
     const elsewhere = () => wentElsewhere(url, page.url())
     let away = elsewhere()
@@ -170,7 +182,7 @@ export async function liveCheck(map: ProductMap, baseUrl: string, page: Page, op
   // throws at once on an address that is not one
   new URL(baseUrl)
   if (options.login && !map.product.logins.some((l) => l.id === options.login)) throw new Error(`the map has no login "${options.login}"`)
-  const o = { login: options.login, timeoutMs: options.timeoutMs ?? 30000, settleMs: options.settleMs ?? 5000, retryMs: options.retryMs ?? 1500 }
+  const o = { login: options.login, timeoutMs: options.timeoutMs ?? 30000, settleMs: options.settleMs ?? 5000, retryMs: options.retryMs ?? 1500, challengeMs: options.challengeMs ?? 25000 }
   // a pop-up question would freeze the page; leaving it is allowed, everything else is answered "no"
   const answer = (d: Dialog) => void (d.type() === 'beforeunload' ? d.accept() : d.dismiss()).catch(() => undefined)
   page.on('dialog', answer)

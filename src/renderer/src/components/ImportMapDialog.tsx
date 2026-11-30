@@ -9,6 +9,7 @@ const PAGE_WORDS: Record<string, string> = {
   'not-for-this-login': 'not for this login',
   'sign-in-required': 'needs a sign-in',
   redirected: 'went somewhere else',
+  'browser-check': 'the site’s “checking your browser” page never let us through',
   'http-error': 'the site answered with an error',
   'navigation-failed': 'would not load',
   'needs-example': 'has no example address',

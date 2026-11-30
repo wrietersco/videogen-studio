@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import puppeteer, { type Browser } from 'puppeteer-core'
 import { findChrome, findHeadlessShell } from '../src/main/appRecon/browser'
-import { findLabel, liveCheck, normalizeLabel, pageAddress, summarize, wentElsewhere, type Candidate, type LivePage } from '../src/main/appRecon/productMap/liveCheck'
+import { afterWait, answerStep, findLabel, liveCheck, normalizeLabel, pageAddress, summarize, wentElsewhere, type Candidate, type LivePage } from '../src/main/appRecon/productMap/liveCheck'
 import { parseProductMap, type ProductControl, type ProductMap, type ProductPage } from '../src/shared/productMap'
 
 const field: Candidate = { names: ['Email address *'], group: 'field', shown: true }
@@ -222,4 +222,21 @@ describe.skipIf(!chrome)('the live check', () => {
     await expect(liveCheck(map, base, page, { signal: AbortSignal.abort() })).rejects.toThrow()
     await page.close()
   }, 30000)
+})
+
+describe('a "checking your browser" page is waited out, not called an error', () => {
+  it('waits on a 403, 503 or 429, or on anything that looks like a challenge; a plain error is an error', () => {
+    expect(answerStep(403, false)).toBe('wait')
+    expect(answerStep(503, false)).toBe('wait')
+    expect(answerStep(429, false)).toBe('wait')
+    expect(answerStep(200, true)).toBe('wait')
+    expect(answerStep(404, false)).toBe('error')
+    expect(answerStep(500, false)).toBe('error')
+    expect(answerStep(200, false)).toBe('ok')
+    expect(answerStep(undefined, false)).toBe('ok')
+  })
+  it('a challenge that cleared is the app; one that never did is a browser check, said as such', () => {
+    expect(afterWait(true)).toBe('ok')
+    expect(afterWait(false)).toBe('browser-check')
+  })
 })
