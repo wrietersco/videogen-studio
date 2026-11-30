@@ -1,0 +1,254 @@
+{
+  "schemaVersion": 1,
+  "product": {
+    "name": "Shelfmark",
+    "url": "https://shelfmark.example.com",
+    "summary": "Shelfmark is a lending library manager for small community libraries: a public catalogue anyone can search, and a staff desk for adding books and lending them.",
+    "audience": "Volunteer librarians who run a small lending library, and the readers who borrow from it.",
+    "languages": ["en", "ar"],
+    "logins": [
+      { "id": "login.visitor", "role": "visitor", "description": "Not signed in. Can open the catalogue, a book's page and the sign-in page." },
+      { "id": "login.librarian", "role": "librarian", "description": "Signed-in staff. Everything a visitor sees, plus the desk, loans and settings." }
+    ]
+  },
+  "areas": [
+    { "id": "area.catalogue", "name": "Catalogue", "summary": "The public list of books and each book's page." },
+    { "id": "area.desk", "name": "Lending desk", "summary": "Adding books and recording who has borrowed them." },
+    { "id": "area.admin", "name": "Settings", "summary": "How long a loan lasts and who can sign in." }
+  ],
+  "pages": [
+    {
+      "id": "page.catalogue",
+      "area": "area.catalogue",
+      "name": "Catalogue",
+      "route": "/",
+      "seenBy": ["login.visitor", "login.librarian"],
+      "purpose": "Search every book the library owns and see which are on the shelf.",
+      "dataNeeded": "A few books in the catalogue.",
+      "emptyState": "No books yet.",
+      "controls": [
+        { "id": "ctrl.catalogue.search", "kind": "field", "label": "Search by title or author", "selector": "#search", "does": "Filters the list as you type.", "risk": "none", "sampleInput": "Ibn Battuta" },
+        { "id": "ctrl.catalogue.shelf", "kind": "select", "label": "Shelf", "selector": "[name=\"shelf\"]", "does": "Shows one shelf only.", "risk": "none", "options": ["All shelves", "History", "Children"] },
+        { "id": "ctrl.catalogue.arabic", "kind": "tab", "label": "الكتب العربية", "does": "Shows only the Arabic books.", "risk": "none" },
+        { "id": "ctrl.catalogue.books", "kind": "table", "label": "All books", "does": "Lists title, author and whether the book is on the shelf.", "risk": "none" },
+        { "id": "ctrl.catalogue.first", "kind": "link", "label": "The Travels", "selector": "[data-testid=\"book-link-travels\"]", "does": "Opens the book's page.", "risk": "none", "leadsTo": "page.book" },
+        { "id": "ctrl.catalogue.signin", "kind": "link", "label": "Staff sign in", "does": "Opens the sign-in page.", "risk": "none", "leadsTo": "page.signin" }
+      ]
+    },
+    {
+      "id": "page.book",
+      "area": "area.catalogue",
+      "name": "Book",
+      "route": "/books/:id",
+      "exampleRoute": "/books/example-book",
+      "seenBy": ["login.visitor", "login.librarian"],
+      "purpose": "One book: its details, its shelf and whether it can be borrowed.",
+      "controls": [
+        { "id": "ctrl.book.about", "kind": "panel", "label": "About this book", "does": "Shows the description and shelf.", "risk": "none" },
+        { "id": "ctrl.book.back", "kind": "link", "label": "Back to catalogue", "does": "Returns to the catalogue.", "risk": "none", "leadsTo": "page.catalogue" }
+      ]
+    },
+    {
+      "id": "page.signin",
+      "area": "area.catalogue",
+      "name": "Sign in",
+      "route": "/signin",
+      "seenBy": ["login.visitor"],
+      "purpose": "Where library staff sign in.",
+      "controls": [
+        { "id": "ctrl.signin.email", "kind": "field", "label": "Email address", "selector": "#email", "does": "The staff member's email.", "risk": "none", "sampleInput": "librarian@example.com" },
+        { "id": "ctrl.signin.submit", "kind": "button", "label": "Sign in", "does": "Signs in and opens the desk.", "risk": "none", "leadsTo": "page.desk" }
+      ]
+    },
+    {
+      "id": "page.desk",
+      "area": "area.desk",
+      "name": "Desk",
+      "route": "/desk",
+      "seenBy": ["login.librarian"],
+      "purpose": "The staff home page: add a book and see today's returns.",
+      "emptyState": "Nothing is due today.",
+      "controls": [
+        { "id": "ctrl.desk.title", "kind": "field", "label": "Book title", "selector": "[name=\"title\"]", "does": "Title of the new book.", "risk": "none", "sampleInput": "The Book of Optics" },
+        { "id": "ctrl.desk.cover", "kind": "upload", "label": "Cover picture", "does": "Attaches a cover image to the new book.", "risk": "changes-data" },
+        { "id": "ctrl.desk.add", "kind": "button", "label": "Add book", "does": "Saves the new book to the catalogue.", "risk": "changes-data" },
+        { "id": "ctrl.desk.due", "kind": "chart", "label": "Returns this week", "does": "Shows how many books are due each day.", "risk": "none" },
+        { "id": "ctrl.desk.loans", "kind": "link", "label": "Loans", "does": "Opens the list of loans.", "risk": "none", "leadsTo": "page.loans" },
+        { "id": "ctrl.desk.settings", "kind": "link", "label": "Settings", "does": "Opens the library settings.", "risk": "none", "leadsTo": "page.settings" }
+      ]
+    },
+    {
+      "id": "page.loans",
+      "area": "area.desk",
+      "name": "Loans",
+      "route": "/desk/loans",
+      "seenBy": ["login.librarian"],
+      "purpose": "Every book that is out, who has it and when it is due.",
+      "dataNeeded": "At least one active loan.",
+      "emptyState": "Every book is on the shelf.",
+      "controls": [
+        { "id": "ctrl.loans.overdue", "kind": "toggle", "label": "Overdue only", "does": "Hides loans that are not late.", "risk": "none" },
+        { "id": "ctrl.loans.filter", "kind": "field", "label": "Find a reader", "does": "Filters loans by the reader's name.", "risk": "none", "sampleInput": "Amina" },
+        { "id": "ctrl.loans.renew", "kind": "button", "label": "Renew", "does": "Moves the due date forward by one loan period.", "risk": "changes-data" },
+        { "id": "ctrl.loans.remind", "kind": "button", "label": "Send reminder", "does": "Emails the reader about the due date.", "risk": "sends-message" }
+      ]
+    },
+    {
+      "id": "page.settings",
+      "area": "area.admin",
+      "name": "Settings",
+      "route": "/desk/settings",
+      "seenBy": ["login.librarian"],
+      "purpose": "Change how long a loan lasts and manage the catalogue.",
+      "controls": [
+        { "id": "ctrl.settings.period", "kind": "select", "label": "Loan period", "selector": "#loan-period", "does": "How long a book may be borrowed.", "risk": "none", "options": ["2 weeks", "3 weeks", "4 weeks"] },
+        { "id": "ctrl.settings.save", "kind": "button", "label": "Save changes", "does": "Saves the settings.", "risk": "changes-data" },
+        { "id": "ctrl.settings.erase", "kind": "button", "label": "Delete catalogue", "does": "Permanently removes every book and loan.", "risk": "destructive" }
+      ]
+    }
+  ],
+  "jobs": [
+    {
+      "id": "job.find-a-book",
+      "title": "Find a book in seconds",
+      "area": "area.catalogue",
+      "for": "Readers",
+      "login": "login.visitor",
+      "priority": 1,
+      "summary": "A reader searches the catalogue and opens a book to see whether it is on the shelf.",
+      "showsOff": "Search that filters while you type.",
+      "needsData": "The Travels by Ibn Battuta in the catalogue.",
+      "narrationHints": ["Every book the library owns, searchable by anyone."],
+      "steps": [
+        { "action": "open", "page": "page.catalogue" },
+        { "action": "type", "control": "ctrl.catalogue.search", "text": "Ibn Battuta" },
+        { "action": "click", "control": "ctrl.catalogue.first" },
+        { "action": "wait", "for": "the book's details" }
+      ],
+      "expectedResult": "The book's page with the 'About this book' panel."
+    },
+    {
+      "id": "job.browse-shelf",
+      "title": "Browse one shelf",
+      "area": "area.catalogue",
+      "for": "Readers",
+      "login": "login.visitor",
+      "priority": 2,
+      "summary": "A reader narrows the catalogue to the history shelf and looks through it.",
+      "showsOff": "Shelves make a small collection easy to browse.",
+      "steps": [
+        { "action": "open", "page": "page.catalogue" },
+        { "action": "select", "control": "ctrl.catalogue.shelf", "option": "History" },
+        { "action": "scroll", "note": "Down the list of history books" }
+      ],
+      "expectedResult": "The table shows only history books."
+    },
+    {
+      "id": "job.arabic-books",
+      "title": "See the Arabic collection",
+      "area": "area.catalogue",
+      "for": "Arabic readers",
+      "login": "login.visitor",
+      "priority": 2,
+      "summary": "A reader switches to the Arabic books tab and searches inside it.",
+      "showsOff": "Arabic titles are first-class.",
+      "steps": [
+        { "action": "open", "page": "page.catalogue" },
+        { "action": "click", "control": "ctrl.catalogue.arabic" },
+        { "action": "type", "control": "ctrl.catalogue.search", "text": "ابن خلدون" }
+      ],
+      "expectedResult": "A list of Arabic books by the searched author."
+    },
+    {
+      "id": "job.add-a-book",
+      "title": "Add a new book",
+      "area": "area.desk",
+      "for": "Volunteer librarians",
+      "login": "login.librarian",
+      "priority": 1,
+      "summary": "A librarian enters a title, attaches a cover and saves the book to the catalogue.",
+      "showsOff": "A new book is lendable in under a minute.",
+      "needsData": "A cover image file.",
+      "steps": [
+        { "action": "open", "page": "page.desk" },
+        { "action": "type", "control": "ctrl.desk.title", "text": "The Book of Optics" },
+        { "action": "upload", "control": "ctrl.desk.cover" },
+        { "action": "click", "control": "ctrl.desk.add" },
+        { "action": "wait", "for": "the new book in the list" }
+      ],
+      "expectedResult": "A confirmation that the book was added."
+    },
+    {
+      "id": "job.check-overdue",
+      "title": "Spot overdue loans",
+      "area": "area.desk",
+      "for": "Volunteer librarians",
+      "login": "login.librarian",
+      "priority": 1,
+      "summary": "A librarian opens the loans, shows only the late ones and finds a reader.",
+      "showsOff": "Late books are one click away.",
+      "needsData": "At least one overdue loan.",
+      "steps": [
+        { "action": "open", "page": "page.desk" },
+        { "action": "click", "control": "ctrl.desk.loans" },
+        { "action": "click", "control": "ctrl.loans.overdue" },
+        { "action": "type", "control": "ctrl.loans.filter", "text": "Amina" }
+      ],
+      "expectedResult": "Only Amina's overdue loan is listed."
+    },
+    {
+      "id": "job.renew-loan",
+      "title": "Renew a loan",
+      "area": "area.desk",
+      "for": "Volunteer librarians",
+      "login": "login.librarian",
+      "priority": 2,
+      "summary": "A reader asks for more time and the librarian renews the loan.",
+      "showsOff": "Renewing takes one click.",
+      "steps": [
+        { "action": "open", "page": "page.loans" },
+        { "action": "type", "control": "ctrl.loans.filter", "text": "Yusuf" },
+        { "action": "click", "control": "ctrl.loans.renew" }
+      ],
+      "expectedResult": "The loan shows a later due date."
+    },
+    {
+      "id": "job.week-ahead",
+      "title": "Plan the week's returns",
+      "area": "area.desk",
+      "for": "Volunteer librarians",
+      "login": "login.librarian",
+      "priority": 2,
+      "summary": "A librarian looks at the chart of books due back this week.",
+      "showsOff": "The busy days are visible at a glance.",
+      "steps": [
+        { "action": "open", "page": "page.desk" },
+        { "action": "scroll", "control": "ctrl.desk.due", "note": "To the returns chart" },
+        { "action": "wait", "for": "the chart to draw" }
+      ],
+      "expectedResult": "The 'Returns this week' chart on screen."
+    },
+    {
+      "id": "job.loan-period",
+      "title": "Change the loan period",
+      "area": "area.admin",
+      "for": "Head librarians",
+      "login": "login.librarian",
+      "priority": 3,
+      "summary": "A head librarian makes loans last four weeks instead of three.",
+      "showsOff": "The library's own rules, set in one place.",
+      "steps": [
+        { "action": "open", "page": "page.desk" },
+        { "action": "click", "control": "ctrl.desk.settings" },
+        { "action": "select", "control": "ctrl.settings.period", "option": "4 weeks" },
+        { "action": "click", "control": "ctrl.settings.save" }
+      ],
+      "expectedResult": "The settings page shows a loan period of 4 weeks, saved."
+    }
+  ],
+  "notes": {
+    "manualMismatches": ["The manual calls the desk 'Front desk'; the app calls it 'Desk'."],
+    "unsure": ["Whether 'Send reminder' is shown when email is not configured depends on a server setting."],
+    "notDocumented": ["The Arabic books tab."]
+  }
+}
