@@ -151,7 +151,7 @@ export default function Library({ onOpenEditor }: { onOpenEditor: (id?: string) 
           </EmptyState>
         )}
 
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-5">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(380px,1fr))] gap-5">
           {(shown ?? []).map((p, idx) => {
             const busyHere = rerendering?.id === p.id
             const st = statusInfo(p)
@@ -242,8 +242,8 @@ export default function Library({ onOpenEditor }: { onOpenEditor: (id?: string) 
                     >
                       📁
                     </button>
-                    <button onClick={() => setMoving(p)} disabled={Boolean(rerendering)} title="Move this video to another project" className="btn-ghost !px-2.5 disabled:opacity-40">
-                      ➜ Move…
+                    <button onClick={() => setMoving(p)} disabled={Boolean(rerendering)} title="Move to another project" aria-label="Move to another project" className="btn-ghost !px-2.5 disabled:opacity-40">
+                      ➜
                     </button>
                     <button
                       onClick={() => rerender(p.id)}

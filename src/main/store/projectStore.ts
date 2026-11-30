@@ -169,7 +169,8 @@ export class ProjectStore {
   move(id: string, target: string): boolean {
     const meta = this.readMeta(id)
     if (!meta) return false
-    this.writeMeta(id, withWorkspace(meta, target))
+    // a move is not an edit: the "last changed" time stays as it was
+    writeFileSync(join(this.dir(id), 'project.json'), JSON.stringify(withWorkspace(meta, target), null, 2))
     return true
   }
 

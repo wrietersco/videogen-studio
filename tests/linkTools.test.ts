@@ -152,6 +152,21 @@ describe('Move to project', () => {
     expect(store.move('nothing-here', B)).toBe(false)
   })
 
+  it('moving is not an edit: the last-changed time of a video, footage project or business stays', async () => {
+    const store = new ProjectStore(temp(), () => A)
+    const v = store.create('p', 't')
+    const foot = new FootageStore(temp(), () => A)
+    const f = foot.create('Trip', [])
+    const biz = new MarketingStore(temp(), () => A)
+    biz.save({ id: 'biz-aaaaaaaaaaaa', domain: 'x.test', name: 'X', tagline: '', about: '', services: [], brand: { colors: [] }, cards: [], siteMd: 'site.md', notes: [], createdAt: '2026-11-30T10:00:00Z', updatedAt: '2026-11-30T10:00:00Z' })
+    const before = [store.readMeta(v.id)!.updatedAt, foot.read(f.id)!.updatedAt, biz.get('biz-aaaaaaaaaaaa')!.updatedAt]
+    await new Promise((r) => setTimeout(r, 20))
+    store.move(v.id, B)
+    foot.move(f.id, B)
+    biz.move('biz-aaaaaaaaaaaa', B)
+    expect([store.readMeta(v.id)!.updatedAt, foot.read(f.id)!.updatedAt, biz.get('biz-aaaaaaaaaaaa')!.updatedAt]).toEqual(before)
+  })
+
   it('a footage project moves', () => {
     const store = new FootageStore(temp(), () => A)
     const p = store.create('Trip', [])

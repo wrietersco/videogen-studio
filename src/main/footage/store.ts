@@ -76,7 +76,10 @@ export class FootageStore {
   move(id: string, target: string): boolean {
     const p = this.read(id)
     if (!p) return false
-    this.write(withWorkspace(p, target))
+    // a move is not an edit: the "last changed" time stays as it was
+    const file = join(this.dir(id), 'project.json')
+    writeFileSync(file + '.tmp', JSON.stringify(withWorkspace(p, target)))
+    renameSync(file + '.tmp', file)
     return true
   }
 
