@@ -1,5 +1,10 @@
-import { ProjectLabel } from '../components/workspace'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { ProjectLabel, activeOf, useWorkspaces } from '../components/workspace'
+import { FlowList } from '../components/FlowList'
+import { ImportMapDialog } from '../components/ImportMapDialog'
+import { STATUS_MARK, flowStatus, latestDoneRuns } from '@shared/flows'
+import { inWorkspace } from '@shared/workspace'
+import { STATUS_MARK as STEP_MARK } from '@shared/rehearsal'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PariEvent } from '@shared/agentBrief'
 import { api, type AppInput, type ReviewBeat, type RunEvent, type RunRecord, type SavedApp } from '../api'
 import { Section, fmtDur } from '../components/ui'
@@ -16,7 +21,7 @@ import { ReviseBox, RevisionSummary } from './MarketPanels'
 import { RehearsalPanel } from './RehearsalPanel'
 import { nextView, resumedView, startView, type RehearsalView } from '@shared/rehearsalView'
 import type { RehearsalBoard } from '@shared/rehearsal'
-import { brandSourceOf, DEFAULT_CHECKS, DEPTH_LABELS, MAX_EXTRA_URLS, type AppChecks, type BrandSource, type Depth } from '@shared/appRecording'
+import { brandSourceOf, cleanTags, DEFAULT_CHECKS, DEPTH_LABELS, MAX_EXTRA_URLS, type AppChecks, type BrandSource, type Depth, type VoiceMode } from '@shared/appRecording'
 
 /**
  * Record an app — one page: tell it where the app is and what the video should
@@ -59,17 +64,24 @@ interface Form {
   styleVideo: string
   styleLinks: string[]
   styleNotes: string
+  area: string
+  /** the tags, typed with commas between them */
+  tags: string
+  voiceMode: VoiceMode
+  voiceNotes: string
+  /** the flow is a draft made by a product-map import and not edited since */
+  draft: boolean
 }
 
 const blank = (): Form => ({
   name: '', url: '', urls: [], context: '', document: null, signIn: 'saved', username: '', password: '', hasPassword: false, guardrailText: '', checks: { ...DEFAULT_CHECKS }, depth: 'standard',
-  revealUsername: false, mode: 'walkthrough', feature: '', tagline: 'Simple. Fast. Safe.', closing: 'Try it today', cta: 'Available now', targetSec: 44, platform: 'youtube', useAi: true, aiMedia: false, aiMusic: false, reviewFirst: false, agentMode: 'ask', brandId: '', brandSource: 'none', styleImages: [], styleVideo: '', styleLinks: [], styleNotes: ''
+  revealUsername: false, mode: 'walkthrough', feature: '', tagline: 'Simple. Fast. Safe.', closing: 'Try it today', cta: 'Available now', targetSec: 44, platform: 'youtube', useAi: true, aiMedia: false, aiMusic: false, reviewFirst: false, agentMode: 'ask', brandId: '', brandSource: 'none', styleImages: [], styleVideo: '', styleLinks: [], styleNotes: '', area: '', tags: '', voiceMode: 'project', voiceNotes: '', draft: false
 })
 
 const fromApp = (a: SavedApp): Form => ({
   id: a.id, name: a.name, url: a.url, urls: a.urls ?? [], context: a.context, document: a.document ?? null, signIn: a.signIn, username: a.username ?? '', password: '', hasPassword: a.hasPassword, guardrailText: a.guardrailText,
   checks: a.checks, depth: a.depth, revealUsername: a.revealUsername, mode: a.mode, feature: a.launch?.feature ?? '', tagline: a.launch?.tagline ?? 'Simple. Fast. Safe.', closing: a.launch?.closing ?? 'Try it today',
-  cta: a.launch?.cta ?? 'Available now', targetSec: a.targetSec, platform: a.platform ?? 'youtube', useAi: a.useAi, aiMedia: a.aiMedia === true, aiMusic: a.aiMusic === true, reviewFirst: a.reviewFirst, agentMode: a.agentMode === 'autopilot' ? 'autopilot' : 'ask', brandId: a.brandId ?? '', brandSource: brandSourceOf(a.brandSource, !!a.brandId), styleImages: a.styleImages ?? [], styleVideo: a.styleVideo ?? '', styleLinks: a.styleLinks ?? [], styleNotes: a.styleNotes ?? ''
+  cta: a.launch?.cta ?? 'Available now', targetSec: a.targetSec, platform: a.platform ?? 'youtube', useAi: a.useAi, aiMedia: a.aiMedia === true, aiMusic: a.aiMusic === true, reviewFirst: a.reviewFirst, agentMode: a.agentMode === 'autopilot' ? 'autopilot' : 'ask', brandId: a.brandId ?? '', brandSource: brandSourceOf(a.brandSource, !!a.brandId), styleImages: a.styleImages ?? [], styleVideo: a.styleVideo ?? '', styleLinks: a.styleLinks ?? [], styleNotes: a.styleNotes ?? '', area: a.area ?? '', tags: (a.tags ?? []).join(', '), voiceMode: a.voiceMode ?? 'project', voiceNotes: a.voiceNotes ?? '', draft: a.draft === true
 })
 
 const toInput = (f: Form): AppInput => {
@@ -78,7 +90,8 @@ const toInput = (f: Form): AppInput => {
   return {
     id: f.id, name: f.name, url: f.url, ...(urls.length ? { urls } : {}), context: f.context, document: f.document, signIn: f.signIn, username: f.username || undefined, password: f.password || undefined, guardrailText: f.guardrailText,
     checks: f.checks, depth: f.depth, revealUsername: f.revealUsername, mode: f.mode,
-    launch: f.mode === 'launch' ? { feature: f.feature, tagline: f.tagline, closing: f.closing, cta: f.cta } : undefined, targetSec: f.targetSec, platform: f.platform, useAi: f.useAi, aiMedia: f.aiMedia, aiMusic: f.aiMusic, reviewFirst: f.reviewFirst, agentMode: f.agentMode, brandId: f.brandSource === 'kit' ? f.brandId || undefined : undefined, brandSource: f.brandSource === 'kit' && !f.brandId ? 'none' : f.brandSource, styleImages: f.styleImages, styleVideo: f.styleVideo || undefined, styleLinks: f.styleLinks, styleNotes: f.styleNotes
+    launch: f.mode === 'launch' ? { feature: f.feature, tagline: f.tagline, closing: f.closing, cta: f.cta } : undefined, targetSec: f.targetSec, platform: f.platform, useAi: f.useAi, aiMedia: f.aiMedia, aiMusic: f.aiMusic, reviewFirst: f.reviewFirst, agentMode: f.agentMode, brandId: f.brandSource === 'kit' ? f.brandId || undefined : undefined, brandSource: f.brandSource === 'kit' && !f.brandId ? 'none' : f.brandSource, styleImages: f.styleImages, styleVideo: f.styleVideo || undefined, styleLinks: f.styleLinks, styleNotes: f.styleNotes,
+    area: f.area.trim() || undefined, tags: cleanTags(f.tags.split(',')), voiceMode: f.voiceMode, voiceNotes: f.voiceNotes.trim() || undefined
   }
 }
 
@@ -124,6 +137,21 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
   const [saving, setSaving] = useState(false)
   const [confirmRun, setConfirmRun] = useState<string | null>(null)
   const [signingIn, setSigningIn] = useState(false)
+  const [tab, setTab] = useState<'setup' | 'route' | 'videos'>('setup')
+  const [checked, setChecked] = useState<Set<string>>(new Set())
+  const [importing, setImporting] = useState(false)
+  const [dupFor, setDupFor] = useState<string[] | null>(null)
+  const [dupRoute, setDupRoute] = useState(false)
+  const [deleteFor, setDeleteFor] = useState<string[] | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  /** flows waiting to be recorded one after another (re-record from the list) */
+  const queue = useRef<string[]>([])
+  const [queued, setQueued] = useState(0)
+  const ws = useWorkspaces()
+  const project = activeOf(ws)
+  const known = ws?.workspaces.map((w) => w.id)
+  const appsRef = useRef(apps)
+  appsRef.current = apps
   const formRef = useRef(form)
   formRef.current = form
 
@@ -160,10 +188,33 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
       else if (e.kind === 'review') setLive((l) => (l && l.runId === e.runId ? { ...l, review: { beats: e.beats, advisory: e.advisory, notes: e.notes } } : l))
       else if (e.kind === 'done' || e.kind === 'failed' || e.kind === 'cancelled') {
         setLive((l) => (l && l.runId === e.runId ? { ...l, handoff: null, review: null, result: e.run } : l))
-        void refresh()
+        void refresh().then(() => {
+          // stopping a recording stops the queue too; otherwise the next flow in line is recorded
+          if (e.kind === 'cancelled') {
+            queue.current = []
+            setQueued(0)
+          } else void startNext()
+        })
       }
     })
   }, [refresh])
+
+  /** records the next flow waiting in the queue (a flow that cannot start is reported and the line moves on) */
+  async function startNext(): Promise<void> {
+    const id = queue.current.shift()
+    setQueued(queue.current.length)
+    if (!id) return
+    const app = appsRef.current.find((a) => a.id === id)
+    if (!app) return void startNext()
+    setForm(fromApp(app))
+    setTab('videos')
+    setLive(null)
+    const r = await api.appRec.start(id, { watch: false })
+    if (!r.ok) {
+      setError(`${app.name}: ${r.error}`)
+      void startNext()
+    }
+  }
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }))
   const setCheck = (k: keyof AppChecks, v: boolean) => setForm((f) => ({ ...f, checks: { ...f.checks, [k]: v } }))
@@ -256,35 +307,137 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
   }
 
   const myRuns = runs.filter((r) => r.appId === form.id)
+  const flows = useMemo(() => (ws ? inWorkspace(apps, ws.activeId, known) : []), [apps, ws]) // eslint-disable-line react-hooks/exhaustive-deps
+  const lastRuns = useMemo(() => latestDoneRuns(runs), [runs])
+  const currentApp = apps.find((a) => a.id === form.id)
+  const lastRun = form.id ? lastRuns.get(form.id) : undefined
+  const status = currentApp ? flowStatus(currentApp, lastRuns.get(currentApp.id)) : null
+  const projectVoice = project?.voicePersonality.trim() ?? ''
+
+  // following the project switcher: a flow of another project is no longer open, and picks of it are dropped
+  useEffect(() => {
+    if (!ws || running) return
+    const ids = new Set(flows.map((a) => a.id))
+    setChecked((c) => (c.size && [...c].some((id) => !ids.has(id)) ? new Set([...c].filter((id) => ids.has(id))) : c))
+    if (form.id && !ids.has(form.id) && apps.some((a) => a.id === form.id)) {
+      setForm(blank())
+      setLive(null)
+    }
+  }, [ws?.activeId, flows]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const duplicate = async (ids: string[]) => {
+    setError(null)
+    const r = await api.appRec.duplicate(ids, { copyRoute: dupRoute })
+    setDupFor(null)
+    if (!r.ok) return setError(r.error)
+    await refresh()
+    setNotice(r.apps.length === 1 ? `Made “${r.apps[0].name}”.` : `Made ${r.apps.length} copies.`)
+    if (r.apps.length === 1) {
+      setForm(fromApp(r.apps[0]))
+      setTab('setup')
+    }
+    setChecked(new Set())
+  }
+  const moveTo = async (ids: string[], projectId: string) => {
+    setError(null)
+    const r = await api.appRec.move(ids, projectId)
+    if (!r.ok) return setError(r.error)
+    await refresh()
+    setChecked(new Set())
+    setNotice(`Moved ${r.moved} flow${r.moved === 1 ? '' : 's'} to ${ws?.workspaces.find((w) => w.id === projectId)?.name ?? 'the other project'}.`)
+  }
+  const removeThem = async (ids: string[]) => {
+    setError(null)
+    const r = await api.appRec.removeMany(ids)
+    setDeleteFor(null)
+    if (!r.ok) return setError(r.error)
+    if (form.id && ids.includes(form.id)) setForm(blank())
+    setChecked(new Set())
+    await refresh()
+    setNotice(`Deleted ${r.removed} flow${r.removed === 1 ? '' : 's'}.`)
+  }
+  const rerecord = (ids: string[]) => {
+    if (running) return
+    setError(null)
+    queue.current = ids.filter((id) => flows.some((a) => a.id === id))
+    setChecked(new Set())
+    setNotice(`Recording ${queue.current.length} flow${queue.current.length === 1 ? '' : 's'}, one after another.`)
+    void startNext()
+  }
 
   return (
-    <div className="page-bg h-full overflow-y-auto">
-      <div className="mx-auto max-w-4xl px-8 pb-20 pt-8">
-        <ProjectLabel className="mb-3" />
+    <div className="page-bg flex h-full flex-col overflow-hidden">
+      <div className="px-8 pt-6">
+        <ProjectLabel className="mb-2" />
         <h1 className="text-3xl font-black tracking-tight">
           <span className="float inline-block">🖥️</span> Record an app
         </h1>
-        <p className="mt-1 max-w-3xl text-[15px] text-ink/60">
-          Give us the address of a web app and what the video should show. We explore the app, choose the best moments, hide passwords and private details, and make the video. Nothing is held back unless you tick a restriction below.
+        <p className="mt-1 max-w-3xl text-[14px] text-ink/60">
+          Each flow is one video of an app: where it starts and what it should show. We explore the app, choose the best moments, hide passwords and private details, and make the video. Nothing is held back unless you tick a restriction.
         </p>
+      </div>
 
-        {/* saved apps */}
-        <div className="mt-5 flex flex-wrap items-center gap-2">
-          {apps.map((a) => (
-            <button
-              key={a.id}
-              disabled={running}
-              onClick={() => { setForm(fromApp(a)); setLive(null); setError(null) }}
-              className={`rounded-full border-2 px-3 py-1 text-xs font-bold ${form.id === a.id ? 'border-coral bg-coral text-white' : 'border-ink/10 bg-white text-ink/70 hover:border-coral/50'}`}
-            >
-              {a.name}
-            </button>
-          ))}
-          <button disabled={running} onClick={() => { setForm(blank()); setLive(null); setError(null) }} className="btn-ghost !px-3 !py-1 !text-xs">
-            ➕ New app
+      <div className="flex min-h-0 flex-1 gap-5 px-8 pb-5 pt-4">
+        <aside className="flex w-[22rem] shrink-0 flex-col" aria-label="Flows">
+          <FlowList
+            flows={flows}
+            runs={runs}
+            openId={form.id}
+            checked={checked}
+            onChecked={setChecked}
+            onOpen={(a) => { setForm(fromApp(a)); setLive(null); setError(null); setNotice(null) }}
+            onNew={() => { setForm(blank()); setLive(null); setError(null); setNotice(null); setTab('setup') }}
+            onImport={() => setImporting(true)}
+            disabled={running}
+            projects={(ws?.workspaces ?? []).filter((w) => !w.archived && w.id !== ws?.activeId).map((w) => ({ id: w.id, name: w.name }))}
+            onDuplicate={(ids) => setDupFor(ids)}
+            onMove={(ids, pid) => void moveTo(ids, pid)}
+            onRerecord={(ids) => rerecord(ids)}
+            onDelete={(ids) => setDeleteFor(ids)}
+            queued={queued}
+          />
+        </aside>
+
+        <main className="min-w-0 flex-1 overflow-y-auto pb-16 pr-1" aria-label="Flow details">
+        {notice && <div className="mb-3 flex items-center gap-2 rounded-xl bg-mint-soft px-3 py-2 text-sm font-semibold">✅ {notice}<button onClick={() => setNotice(null)} aria-label="Dismiss" className="ml-auto text-ink/40">✕</button></div>}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-xl font-black">{form.id ? form.name || 'Untitled flow' : 'New flow'}</div>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-ink/55">
+              {status && <span className="font-bold">{STATUS_MARK[status].mark} {STATUS_MARK[status].label}</span>}
+              {form.area && <span className="rounded-full bg-ink/5 px-2 py-0.5">{form.area}</span>}
+              {form.draft && <span className="rounded-full bg-sunny-soft px-2 py-0.5 font-bold text-ink/70">Draft from a product map — read the steps, then make the video</span>}
+            </div>
+          </div>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button onClick={make} disabled={running || saving || !form.url.trim()} className="btn-primary !px-7 !py-3">
+            🎥 Make my video
           </button>
+          <button onClick={save} disabled={running || saving || !form.url.trim()} className="btn-ghost !py-3">
+            💾 Save flow
+          </button>
+          {form.id && (
+            <button disabled={running} onClick={() => setDupFor([form.id!])} className="btn-ghost !py-3">
+              ⧉ Duplicate
+            </button>
+          )}
+          {form.id && (
+            <button disabled={running} onClick={() => setDeleteFor([form.id!])} className="btn-ghost !py-3 !text-coral">
+              🗑️ Delete flow
+            </button>
+          )}
+        </div>
+        {error && <div className="mt-4 rounded-xl bg-coral-soft px-3 py-2 text-sm font-semibold text-coral">⚠️ {error}</div>}
+        {live && <RunPanel live={live} onReopen={reopen} onRevise={revise} onClose={() => setLive(null)} onReviewAnswered={() => setLive((l) => (l ? { ...l, review: null } : l))} onDecided={() => setLive((l) => (l ? { ...l, decide: null } : l))} onHandoffDone={() => setLive((l) => (l ? { ...l, handoff: null } : l))} />}
+        {live?.rehearsal?.open && !live.result && <RehearsalPanel rehearsal={live.rehearsal} />}
+        <div className="mt-3 flex gap-1" role="tablist">
+          {([['setup', 'Setup'], ['route', 'Route'], ['videos', `Videos${myRuns.length ? ` (${myRuns.length})` : ''}`]] as const).map(([id, label]) => (
+            <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`rounded-full border-2 px-4 py-1 text-xs font-bold ${tab === id ? 'border-ink bg-ink text-white' : 'border-ink/10 bg-white text-ink/65 hover:border-ink/30'}`}>{label}</button>
+          ))}
         </div>
 
+        {tab === 'setup' && (
         <div className="mt-5 space-y-5">
           <Section icon="🌐" title="Your app" hint="The first address is where the video starts, usually its sign-in page. Any addresses you add are visited too.">
             <div className="grid gap-3 md:grid-cols-2">
@@ -504,6 +657,28 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
             <textarea aria-label="Other rules" value={form.guardrailText} onChange={(e) => set('guardrailText', e.target.value)} rows={2} maxLength={4000} placeholder='Anything else, e.g. "Only record the customer01 customer in the ABC module"' className="field mt-3 w-full px-4 py-2.5 text-sm" />
           </Section>
 
+          <Section icon="🗂️" title="Where it sits" hint="Flows are grouped by area in the list. Tags help you find them with the filter.">
+            <div className="grid gap-3 md:grid-cols-2">
+              <input aria-label="Area" value={form.area} onChange={(e) => set('area', e.target.value)} maxLength={80} placeholder="Area, e.g. Reading" className="field px-4 py-2.5 text-sm" />
+              <input aria-label="Tags" value={form.tags} onChange={(e) => set('tags', e.target.value)} placeholder="Tags, with commas: priority 1, readers" className="field px-4 py-2.5 text-sm" />
+            </div>
+          </Section>
+
+          <Section icon="🎙️" title="Narrator’s voice" hint="Whose direction the narrator follows. The project’s voice and its list of how to say names are used for every flow in it.">
+            <div className="grid gap-2 md:grid-cols-3">
+              {([['project', 'The project’s voice', projectVoice ? 'Follow the voice set for this project.' : 'This project has no voice yet; the narrator keeps its usual tone.'], ['project+notes', 'Project voice + my notes', 'The project’s voice, plus a few words just for this flow.'], ['own', 'This flow’s own voice', 'Only what you write about the voice under “What should the video show?”.']] as Array<[VoiceMode, string, string]>).map(([id, label, hint]) => (
+                <button key={id} onClick={() => set('voiceMode', id)} aria-pressed={form.voiceMode === id} className={`rounded-xl border-2 px-3 py-2 text-left ${form.voiceMode === id ? 'border-grape bg-grape-soft' : 'border-ink/10 hover:border-grape/50'}`}>
+                  <div className="text-sm font-bold">{form.voiceMode === id ? '●' : '○'} {label}</div>
+                  <div className="ml-5 text-xs text-ink/55">{hint}</div>
+                </button>
+              ))}
+            </div>
+            {form.voiceMode !== 'own' && projectVoice && <div className="mt-3 rounded-xl bg-white px-3 py-2 text-xs text-ink/70"><span className="font-bold">Project voice: </span>{projectVoice.length > 280 ? `${projectVoice.slice(0, 280)}…` : projectVoice}</div>}
+            {form.voiceMode === 'project+notes' && (
+              <textarea aria-label="Voice notes for this flow" value={form.voiceNotes} onChange={(e) => set('voiceNotes', e.target.value)} rows={2} maxLength={2000} placeholder="e.g. A little slower here, and warmer." className="field mt-3 w-full px-4 py-2.5 text-sm" />
+            )}
+            {(project?.pronunciations.length ?? 0) > 0 && <div className="mt-2 text-[11px] text-ink/50">{project!.pronunciations.length} project name{project!.pronunciations.length === 1 ? '' : 's'} will be said the way the project says.</div>}
+          </Section>
           <Section icon="⚙️" title="Options">
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={form.useAi && ai.available} disabled={!ai.available} onChange={(e) => set('useAi', e.target.checked)} />
@@ -536,49 +711,48 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
             <label className="mt-3 flex items-center gap-2 text-sm">
               <input type="checkbox" checked={form.reviewFirst} onChange={(e) => set('reviewFirst', e.target.checked)} /> Let me review the steps before recording
             </label>
-            {apps.find((a) => a.id === form.id)?.hasPlan && (
-              <label className="mt-2 flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={reuse} onChange={(e) => setReuse(e.target.checked)} /> Reuse the steps from the last video{' '}
-                <span className="text-xs text-ink/50">(faster; only steps that no longer work are repaired, and the others are left alone)</span>
-              </label>
-            )}
           </Section>
         </div>
+        )}
 
-        {error && <div className="mt-4 rounded-xl bg-coral-soft px-3 py-2 text-sm font-semibold text-coral">⚠️ {error}</div>}
+        {tab === 'route' && (
+          <div className="mt-5 space-y-5">
+            <Section icon="🧭" title="Route" hint="The steps of the last video are kept, so the next one can follow them without exploring again.">
+              {currentApp?.hasPlan ? (
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={reuse} onChange={(e) => setReuse(e.target.checked)} /> Reuse the steps from the last video{' '}
+                  <span className="text-xs text-ink/50">(faster; only steps that no longer work are repaired, and the others are left alone)</span>
+                </label>
+              ) : (
+                <div className="text-sm text-ink/60">No route is saved yet. It is kept after the first video is made.</div>
+              )}
+              <label className="mt-3 flex items-center gap-2 text-sm" title="Your steps are tried out first. Tick this to see that happen in a browser window. Without it, you are only asked for help when a step does not work.">
+                <input type="checkbox" checked={watch} disabled={running || (reuse && !!currentApp?.hasPlan)} onChange={(e) => setWatch(e.target.checked)} /> Watch the rehearsal in a browser window
+              </label>
+            </Section>
+            <Section icon="📋" title="Steps in the last video" hint="Each step you wrote, and what happened to it.">
+              {lastRun?.rehearsal?.steps.length ? (
+                <ol className="space-y-1.5 text-sm" data-testid="route-steps">
+                  {lastRun.rehearsal.steps.map((st) => (
+                    <li key={st.id} className="flex gap-2">
+                      <span className={`w-4 shrink-0 text-center font-black ${st.status === 'done' ? 'text-mint' : st.status === 'pending' ? 'text-ink/35' : 'text-coral'}`}>{STEP_MARK[st.status]}</span>
+                      <span className="min-w-0 flex-1"><span className="font-black">{st.n}.</span> {st.asked}{st.status !== 'done' && st.did ? <span className="text-ink/55"> — {st.did}</span> : null}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <div className="text-sm text-ink/60">Nothing to show yet. Make a video, and each step appears here with what happened to it.</div>
+              )}
+              {!!lastRun?.leftOut?.length && <LeftOutSteps run={lastRun} disabled={running} onOpen={(runId, stepId) => void reopen(runId, stepId)} />}
+            </Section>
+          </div>
+        )}
 
-        <div className="mt-5 flex flex-wrap gap-3">
-          <button onClick={make} disabled={running || saving || !form.url.trim()} className="btn-primary !px-7 !py-3">
-            🎥 Make my video
-          </button>
-          <label className="flex items-center gap-2 text-sm" title="Your steps are tried out first. Tick this to see that happen in a browser window. Without it, you are only asked for help when a step does not work.">
-            <input type="checkbox" checked={watch} disabled={running || (reuse && !!apps.find((a) => a.id === form.id)?.hasPlan)} onChange={(e) => setWatch(e.target.checked)} /> Watch rehearsal
-          </label>
-          <button onClick={save} disabled={running || saving || !form.url.trim()} className="btn-ghost !py-3">
-            💾 Save app
-          </button>
-          {form.id && (
-            <button
-              disabled={running}
-              onClick={async () => {
-                if (!window.confirm(`Forget “${form.name}”?\n\nThis removes its saved login and every recording made from it.`)) return
-                await api.appRec.remove(form.id!)
-                setForm(blank())
-                setLive(null)
-                await refresh()
-              }}
-              className="btn-ghost !py-3 !text-coral"
-            >
-              🗑️ Forget this app
-            </button>
-          )}
-        </div>
-
-        {live && <RunPanel live={live} onReopen={reopen} onRevise={revise} onClose={() => setLive(null)} onReviewAnswered={() => setLive((l) => (l ? { ...l, review: null } : l))} onDecided={() => setLive((l) => (l ? { ...l, decide: null } : l))} onHandoffDone={() => setLive((l) => (l ? { ...l, handoff: null } : l))} />}
-        {live?.rehearsal?.open && !live.result && <RehearsalPanel rehearsal={live.rehearsal} />}
-
-        {myRuns.length > 0 && (
-          <div className="mt-8">
+        {tab === 'videos' && (
+          <div>
+            {myRuns.length === 0 && <div className="card mt-5 p-6 text-sm text-ink/60">No videos from this flow yet.</div>}
+            {myRuns.length > 0 && (
+          <div className="mt-5">
             <div className="text-sm font-black">Earlier recordings</div>
             {/* a grid of cards, each with a small picture from its video */}
             <div className="mt-2 grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
@@ -650,8 +824,40 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
               ))}
             </div>
           </div>
+            )}
+          </div>
         )}
+        </main>
       </div>
+
+      {importing && <ImportMapDialog flows={flows} testPath={(window as unknown as { __vgTestMap?: string }).__vgTestMap} onClose={() => setImporting(false)} onImported={() => { void refresh() }} />}
+      {dupFor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-6" role="dialog" aria-modal="true" aria-label="Duplicate">
+          <div className="card w-full max-w-md p-6">
+            <div className="text-lg font-black">Duplicate {dupFor.length === 1 ? 'this flow' : `${dupFor.length} flows`}</div>
+            <div className="mt-1 text-sm text-ink/60">The copy keeps the settings and the saved sign-in, but none of the videos. It is named “… (copy)”.</div>
+            <label className="mt-4 flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={dupRoute} onChange={(e) => setDupRoute(e.target.checked)} /> Also copy the saved route <span className="text-xs text-ink/50">(the steps of the last video)</span>
+            </label>
+            <div className="mt-5 flex justify-end gap-2">
+              <button onClick={() => setDupFor(null)} className="btn-ghost !py-2 !text-sm">Cancel</button>
+              <button onClick={() => void duplicate(dupFor)} className="btn-primary !px-5 !py-2 !text-sm">Make {dupFor.length === 1 ? 'a copy' : 'copies'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {deleteFor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-6" role="dialog" aria-modal="true" aria-label="Delete flows">
+          <div className="card w-full max-w-md p-6">
+            <div className="text-lg font-black">Delete {deleteFor.length === 1 ? `“${apps.find((a) => a.id === deleteFor[0])?.name ?? 'this flow'}”` : `${deleteFor.length} flows`}?</div>
+            <div className="mt-1 text-sm text-ink/60">This removes the flow{deleteFor.length === 1 ? '' : 's'}, the saved login and every video made from {deleteFor.length === 1 ? 'it' : 'them'}. It cannot be undone.</div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button onClick={() => setDeleteFor(null)} className="btn-ghost !py-2 !text-sm">Keep {deleteFor.length === 1 ? 'it' : 'them'}</button>
+              <button onClick={() => void removeThem(deleteFor)} className="rounded-xl bg-coral px-5 py-2 text-sm font-bold text-white">Delete</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

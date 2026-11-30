@@ -7,6 +7,9 @@ import { join, resolve, sep } from 'node:path'
 import { DECIDE_CHANNEL, type CapabilityReport, type DecisionAnswer, type DecisionRequest } from '../../shared/agentBrief'
 import { brandSourceOf, isAppId, isRunId, validateApp, type RecordingRevision, type ReviewEdits, type RunEvent, type RunRecord } from '../../shared/appRecording'
 import type { PlatformId } from '../../shared/spec'
+import { PERSONAL_WORKSPACE_ID, isWorkspaceId, workspaceOf, type Workspace } from '../../shared/workspace'
+import { mapToFlows } from '../../shared/productMapFlows'
+import { liveCheckMap, loadMapFile, loadedMap } from './productMap/importer'
 import type { LLMProvider, SpeechProvider } from '../providers/types'
 import { applyReviewEdits, reviewBeats } from './planner'
 import { readPreviousRecording, readRecordingRecord } from './recordingRecord'
@@ -44,6 +47,8 @@ export interface AppReconIpcDeps {
   forgetRun?: (runId: string, usage: ProjectUsage) => void
   /** what this account can use for each job (writer, voice, music, video, image, vision), read from Settings, the plan and the keys */
   capabilities?: () => CapabilityReport
+  /** a project by id (its voice and pronunciations go to the narrator of every flow in it), and all of them (to check a move) */
+  workspaces?: { get: (id: string) => Workspace | null; list: () => Workspace[] }
   /** replaceable for tests */
   runner?: (input: RunInput, hooks: RunHooks) => Promise<RunOutput>
   /** whether a browser window can be opened to check the steps in (replaceable for tests) */
@@ -66,6 +71,8 @@ interface StartOptions {
   resume?: RunInput['resume']
   planned?: RunInput['planned']
 }
+
+const idList = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v : []).filter(isAppId))]
 
 const DOC_EXT =new Set(['.txt', '.md', '.markdown', '.csv', '.json'])
 const MAX_DOC = 200 * 1024
@@ -96,6 +103,107 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
     if (!v.ok) return v
     try {
       return { ok: true as const, app: d.store.save(v.value) }
+    } catch (err) {
+      return fail(err)
+    }
+  })
+
+  /** copies of flows (form settings and sign-in, no videos); the saved route only when asked */
+  ipcMain.handle('apprec:duplicate', (_e, ids: unknown, opts?: unknown) => {
+    const list = idList(ids)
+    if (!list.length) return fail('Pick at least one flow')
+    try {
+      return { ok: true as const, apps: d.store.duplicate(list, { copyRoute: (opts as { copyRoute?: unknown } | undefined)?.copyRoute === true }) }
+    } catch (err) {
+      return fail(err)
+    }
+  })
+
+  /** moves flows to another project: only ever done here, on the person's say-so */
+  ipcMain.handle('apprec:move', (_e, ids: unknown, workspaceId: unknown) => {
+    const list = idList(ids)
+    if (!list.length) return fail('Pick at least one flow')
+    const target = typeof workspaceId === 'string' && (workspaceId === PERSONAL_WORKSPACE_ID || isWorkspaceId(workspaceId)) ? workspaceId : null
+    const known = d.workspaces?.get(target ?? '')
+    if (!target || (target !== PERSONAL_WORKSPACE_ID && (!known || known.archived))) return fail('That project is not available')
+    if (current && list.includes(current.appId)) return fail('One of these flows is being recorded. Stop it first.')
+    try {
+      return { ok: true as const, moved: d.store.move(list, target, PERSONAL_WORKSPACE_ID) }
+    } catch (err) {
+      return fail(err)
+    }
+  })
+
+  ipcMain.handle('apprec:removeMany', (_e, ids: unknown) => {
+    const list = idList(ids)
+    if (current && list.includes(current.appId)) return fail('One of these flows is being recorded. Stop it first.')
+    try {
+      for (const id of list) d.store.remove(id)
+      return { ok: true as const, removed: list.length }
+    } catch (err) {
+      return fail(err)
+    }
+  })
+
+  // ---- product map: read in place, checked, optionally compared with the live app, then turned into draft flows
+  ipcMain.handle('apprec:mapOpen', async (_e, testPath?: unknown) => {
+    // (a test drives the real app without the native file dialog)
+    if (typeof testPath === 'string' && process.env.VIDEOGEN_TEST_HOOKS === '1') return loadMapFile(testPath)
+    const w = d.window()
+    const opts = { properties: ['openFile' as const], filters: [{ name: 'Product map', extensions: ['json'] }] }
+    const res = await (w ? dialog.showOpenDialog(w, opts) : dialog.showOpenDialog(opts))
+    if (res.canceled || !res.filePaths[0]) return { ok: false as const, cancelled: true as const, fileName: '', errors: [], warnings: [] }
+    return loadMapFile(res.filePaths[0])
+  })
+
+  let liveAbort: AbortController | null = null
+  ipcMain.handle('apprec:mapLive', async (_e, token: unknown, opts?: unknown) => {
+    const entry = loadedMap(token)
+    if (!entry) return fail('Open the product map again first')
+    if (liveAbort) return fail('A live check is already running')
+    if (current || d.isBusy()) return fail('Another job is running. Wait for it to finish, then try again.')
+    const o = (opts && typeof opts === 'object' ? opts : {}) as { login?: unknown; signInFrom?: unknown }
+    const from = isAppId(o.signInFrom) ? d.store.get(o.signInFrom) : null
+    let login = typeof o.login === 'string' && entry.map.product.logins.some((l) => l.id === o.login) ? o.login : undefined
+    const creds = from?.signIn === 'saved' ? d.store.secrets(from.id) : null
+    const profile = from?.signIn === 'profile' && existsSync(d.store.profileDir(from.id)) ? d.store.profileDir(from.id) : undefined
+    const signed = !!creds || !!profile
+    // not signed in: only what the public login sees is opened, so nothing is tried that needs a sign-in
+    if (!signed) login = entry.summary.logins.find((l) => l.public)?.id
+    liveAbort = new AbortController()
+    d.setBusy(true)
+    try {
+      const report = await liveCheckMap(entry, {
+        login,
+        credentials: creds ?? undefined,
+        profileDir: profile,
+        signal: liveAbort.signal,
+        onPage: (page, index, total) => d.emit('apprec:mapEvent', { kind: 'page', token: entry.token, index, total, name: page.name, status: page.status })
+      })
+      return { ok: true as const, report, signedIn: signed, login: login ?? null }
+    } catch (err) {
+      return fail(liveAbort.signal.aborted ? 'The check was stopped.' : err)
+    } finally {
+      liveAbort = null
+      d.setBusy(false)
+    }
+  })
+  ipcMain.handle('apprec:mapLiveCancel', () => {
+    liveAbort?.abort()
+    return !!liveAbort
+  })
+
+  /** one draft flow per chosen job; the same map imported again refreshes drafts nobody edited and leaves the rest */
+  ipcMain.handle('apprec:mapImport', (_e, token: unknown, opts?: unknown) => {
+    const entry = loadedMap(token)
+    if (!entry) return fail('Open the product map again first')
+    const o = (opts && typeof opts === 'object' ? opts : {}) as { jobIds?: unknown; signInFrom?: unknown }
+    const jobIds = Array.isArray(o.jobIds) ? o.jobIds.filter((x): x is string => typeof x === 'string') : undefined
+    if (jobIds && !jobIds.length) return fail('Choose at least one job')
+    try {
+      const drafts = mapToFlows(entry.map, { mapName: entry.map.product.name, importedAt: new Date().toISOString(), jobIds })
+      const r = d.store.importDrafts(drafts.map((x) => ({ input: x.input, source: x.source })), { signInFrom: isAppId(o.signInFrom) ? o.signInFrom : undefined })
+      return { ok: true as const, created: r.created.length, updated: r.updated.length, skipped: r.skipped, dropped: drafts.filter((x) => x.dropped.length).map((x) => ({ name: x.input.name, steps: x.dropped })) }
     } catch (err) {
       return fail(err)
     }
@@ -340,6 +448,11 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
       reuse: savedPlan ?? undefined,
       ...(o.resume ? { resume: o.resume, planned: o.planned } : {}),
       control,
+      voice: ((): RunInput['voice'] => {
+        const known = d.workspaces?.list().map((w) => w.id)
+        const ws = d.workspaces?.get(workspaceOf(app, known))
+        return { mode: app.voiceMode ?? 'project', personality: ws?.voicePersonality, notes: app.voiceNotes, pronunciations: ws?.pronunciations }
+      })(),
       media: { tools: useAi ? (d.media?.(rec.id) ?? null) : null, clips: app.aiMedia === true, music: app.aiMusic === true },
       pari
     }

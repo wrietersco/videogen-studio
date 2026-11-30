@@ -157,6 +157,18 @@ const api = {
     state: () => ipcRenderer.invoke('apprec:state'),
     save: (app: unknown) => ipcRenderer.invoke('apprec:save', app),
     remove: (id: string) => ipcRenderer.invoke('apprec:remove', id),
+    removeMany: (ids: string[]) => ipcRenderer.invoke('apprec:removeMany', ids),
+    duplicate: (ids: string[], opts?: { copyRoute?: boolean }) => ipcRenderer.invoke('apprec:duplicate', ids, opts),
+    move: (ids: string[], workspaceId: string) => ipcRenderer.invoke('apprec:move', ids, workspaceId),
+    mapOpen: (testPath?: string) => ipcRenderer.invoke('apprec:mapOpen', testPath),
+    mapLive: (token: string, opts?: { login?: string; signInFrom?: string }) => ipcRenderer.invoke('apprec:mapLive', token, opts),
+    mapLiveCancel: () => ipcRenderer.invoke('apprec:mapLiveCancel'),
+    mapImport: (token: string, opts?: { jobIds?: string[]; signInFrom?: string }) => ipcRenderer.invoke('apprec:mapImport', token, opts),
+    onMapEvent: (cb: (event: unknown) => void) => {
+      const listener = (_e: unknown, payload: unknown) => cb(payload)
+      ipcRenderer.on('apprec:mapEvent', listener)
+      return () => ipcRenderer.removeListener('apprec:mapEvent', listener)
+    },
     attach: () => ipcRenderer.invoke('apprec:attach'),
     start: (id: string, opts?: { reuse?: boolean; watch?: boolean }) => ipcRenderer.invoke('apprec:start', id, opts),
     pickStyle: (kind: 'images' | 'video') => ipcRenderer.invoke('apprec:pickStyle', kind),

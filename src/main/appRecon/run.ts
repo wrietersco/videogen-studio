@@ -19,6 +19,9 @@ import { scrubMap, scrubText } from './detect'
 import { parseDirectives, readUrls, readUseCase } from './directives'
 import { checkCompatibility, explore, openPage, passInterstitial, settle, type Depth, type Exploration } from './explore'
 import { narrate, voiceLine, voiceTone, type LaunchInfo } from './narrate'
+import { voiceDirection } from '../../shared/flows'
+import type { VoiceMode } from '../../shared/appRecording'
+import type { Pronunciation } from '../../shared/workspace'
 import { adoptFile, findVoice, writeRecordingRecord, type RecordedCard } from './recordingRecord'
 import { planBeats, type Plan } from './planner'
 import { interpretGuardrails, PolicyGate, type RestrictionChecks } from './policy'
@@ -146,6 +149,8 @@ export interface RunInput {
   /** with signIn 'profile': the browser profile the person signed in on once (Google and Firebase sign-ins live in it) */
   profileDir?: string
   vault?: { username: string; password: string }
+  /** whose voice direction the narrator follows (the project's, the project's plus notes, or the flow's own words in its brief), and the project's terms to say right */
+  voice?: { mode: VoiceMode; personality?: string; notes?: string; pronunciations?: Pronunciation[] }
   /** a public demo account may show its login name; real accounts must not */
   revealUsername?: boolean
   guardrailText: string
@@ -315,6 +320,8 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
   }
   if (inp.planned) writeFileSync(join(inp.runDir, 'film-plan.json'), JSON.stringify(inp.planned, null, 2))
   const fp = pari?.plan ?? null
+  // the narrator's direction: the project's voice, the project's plus this flow's notes, or the words of the flow's own brief (a flow without a voice direction keeps the house tone)
+  const voiceDir = inp.voice ? voiceDirection({ mode: inp.voice.mode, personality: inp.voice.personality, notes: inp.voice.notes, own: fp?.voice.tone }) : fp?.voice.tone
   // words the person ordered at the very start / end ("Start the intro with a question: ...") are the title / closing scene's narration, not a beat over a page
   const framedAsked = fp && inp.mode === 'launch' && inp.launch ? framedWords(fp) : {}
   const fpBeats = fp && (framedAsked.intro || framedAsked.outro) ? withoutFramed(fp) : fp
@@ -795,7 +802,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     const clipsPossible = !!inp.media?.tools && !ask.declined
     const clipPlaces: Placement[] = !clipsPossible ? [] : ask.requests.length ? [...new Set(ask.requests.map((r) => r.placement))] : inp.media?.clips && !fp ? ['start'] : []
     const problemAsked = fp ? wantsProblemCard(fp, clipsPossible && ask.requests.some((r) => r.part === 'problem')) : structure.problem
-    const narration = await narrate({ chat: inp.chat, speech, beats: plan.beats, mode: inp.mode, launch: inp.launch, context: fpBeats ? narrationBrief(fpBeats) : ctxClean, audience: (script ?? doneScript)?.audience ?? audienceOf(ctxClean), secrets, targetSec: inp.targetSec, styleDirection: inp.styleDirection, brand: brand || look ? { accent: brand?.accent ?? look?.accent.slice(1), logo: brand?.logo } : undefined, problem: problemAsked, clips: clipPlaces, voiceStyle: fp?.voice.tone, opening: framedAsked.intro, closing: framedAsked.outro, product: inp.launch?.feature.split(/\s+/)[0]?.replace(/['\u2019]s$/i, ''), dir: inp.runDir, say })
+    const narration = await narrate({ chat: inp.chat, speech, beats: plan.beats, mode: inp.mode, launch: inp.launch, context: fpBeats ? narrationBrief(fpBeats) : ctxClean, audience: (script ?? doneScript)?.audience ?? audienceOf(ctxClean), secrets, targetSec: inp.targetSec, styleDirection: inp.styleDirection, brand: brand || look ? { accent: brand?.accent ?? look?.accent.slice(1), logo: brand?.logo } : undefined, problem: problemAsked, clips: clipPlaces, voiceStyle: voiceDir, pronunciations: inp.voice?.pronunciations, opening: framedAsked.intro, closing: framedAsked.outro, product: inp.launch?.feature.split(/\s+/)[0]?.replace(/['\u2019]s$/i, ''), dir: inp.runDir, say })
     // a result the person asked to see stays on screen long enough to be taken in, whatever the narration length
     for (const b of plan.beats) if ((b.kind === 'result' || b.kind === 'detail') && (narration.minSec.get(b.beat) ?? 0) < RESULT_HOLD_SEC) narration.minSec.set(b.beat, RESULT_HOLD_SEC)
     check()
@@ -921,7 +928,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       const planned = await planMedia({ chat: inp.chat, requests: ask.requests, auto: !!inp.media?.clips, appName: displayHost(inp.startUrl), topic, brand: look ? { accent: look.accent.replace('#', ''), backdrop: look.backdrop } : brand?.accent ? { accent: brand.accent } : undefined, motif, lines: narration.clipLines, facts: clipFacts, subjectHint: inp.launch ? `${inp.launch.feature}: ${inp.launch.tagline}` : undefined, style: ask.style, noAbstract: ask.noAbstract, context: ctxClean, mode: inp.mode, secrets, say })
       const totalClipSec = planned.reduce((a, c) => a + (c.seconds ?? clipLength(sec, planned.length, lengthSec)), 0)
       say(`AI video: ${planned.length} clip${planned.length === 1 ? '' : 's'}, about ${totalClipSec} seconds in all (roughly $${(totalClipSec * 0.1).toFixed(2)})${ask.style ? `, in the ${ask.style} look you asked for` : ''}.`)
-      const tone = voiceTone(inp.mode === 'launch', fp?.voice.tone)
+      const tone = voiceTone(inp.mode === 'launch', voiceDir, inp.voice?.pronunciations)
       const middle = (): number => plan.beats[Math.max(0, Math.ceil(plan.beats.length / 2) - 1)]?.beat ?? 0
       const where = (p: Placement): InsertPlan['at'] => (p === 'start' ? { kind: 'start' } : p === 'end' ? { kind: 'end' } : { kind: 'afterBeat', beat: middle() })
       const clipSec1 = clipLength(sec, planned.length, lengthSec)
@@ -1062,7 +1069,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
         targetSec: inp.targetSec ?? inp.launch?.targetSec,
         context: scrubText(ctxClean, { values: secrets }).slice(0, 4000),
         styleDirection: inp.styleDirection,
-        tone: voiceTone(inp.mode === 'launch', fp?.voice.tone),
+        tone: voiceTone(inp.mode === 'launch', voiceDir, inp.voice?.pronunciations),
         voiced: narration.plans.some((p) => p.pcm.length > 0),
         lines: narration.plans.map((p) => ({ beat: p.beat, chapter: p.chapter, text: p.text, voice: findVoice(inp.runDir, `voice-${p.beat}`) })),
         intro: cardRec(narration.intro, 'voice-intro'),

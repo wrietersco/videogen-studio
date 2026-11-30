@@ -12,6 +12,19 @@ import type { AgentMode } from './agentBrief'
 export type SignInMode = 'saved' | 'self' | 'none' | 'profile'
 export type Depth = 'quick' | 'standard' | 'thorough'
 export type VideoMode = 'walkthrough' | 'launch'
+/** whose voice direction a flow's narrator follows: the project's, the project's plus notes, or the flow's own */
+export type VoiceMode = 'project' | 'project+notes' | 'own'
+export const VOICE_MODES: VoiceMode[] = ['project', 'project+notes', 'own']
+
+/** where a flow came from, when it was made by importing a product map */
+export interface FlowSource {
+  kind: 'product-map'
+  jobId: string
+  mapName: string
+  importedAt: string
+}
+
+export const FLOW_LIMITS = { area: 80, tag: 30, tags: 12, voiceNotes: 2000 } as const
 
 /** the ticks on the form; all off except staying on the app's own sites */
 export interface AppChecks {
@@ -77,6 +90,13 @@ export interface AppInput {
   styleLinks?: string[]
   /** what the person likes most about the references, or what to focus on */
   styleNotes?: string
+  /** the part of the app this flow belongs to ("Reading"); the flows list groups by it */
+  area?: string
+  tags?: string[]
+  /** whose voice direction the narrator follows (absent = the project's, unless the flow already has its own voice text) */
+  voiceMode?: VoiceMode
+  /** extra voice notes added to the project's voice (only used with 'project+notes') */
+  voiceNotes?: string
 }
 
 export interface SavedApp extends Omit<AppInput, 'password'> {
@@ -89,6 +109,13 @@ export interface SavedApp extends Omit<AppInput, 'password'> {
   lastRunAt?: string
   /** the workspace ("Project" on screen) this app belongs to; absent = Personal */
   workspaceId?: string
+  /** made by a product-map import and not edited since: a later import may refresh it */
+  draft?: boolean
+  source?: FlowSource
+  /** the app changed since this flow was last recorded (set by a later phase's discovery) */
+  changed?: boolean
+  /** another flow whose saved browser sign-in this one shares */
+  profileFrom?: string
 }
 
 export type RunStatus = 'running' | 'done' | 'failed' | 'cancelled'
@@ -203,6 +230,16 @@ export function brandSourceOf(v: unknown, hasKit: boolean): BrandSource {
 }
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
+/** tags typed on a flow: trimmed, no empties, no repeats (any case), a few of them */
+export function cleanTags(v: unknown): string[] {
+  const out: string[] = []
+  for (const t of Array.isArray(v) ? v : []) {
+    const s = typeof t === 'string' ? t.trim().slice(0, FLOW_LIMITS.tag) : ''
+    if (s && !out.some((x) => x.toLowerCase() === s.toLowerCase())) out.push(s)
+  }
+  return out.slice(0, FLOW_LIMITS.tags)
+}
+
 /** how many addresses beyond the first one a single app may carry */
 export const MAX_EXTRA_URLS = 6
 
@@ -290,7 +327,12 @@ export function validateApp(raw: unknown): { ok: true; value: AppInput } | { ok:
       styleImages: (Array.isArray(r.styleImages) ? r.styleImages : []).filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length < 600).slice(0, 3),
       styleVideo: typeof r.styleVideo === 'string' && r.styleVideo.length > 0 && r.styleVideo.length < 600 ? r.styleVideo : undefined,
       styleLinks: [...new Set((Array.isArray(r.styleLinks) ? r.styleLinks : []).map((x) => (typeof x === 'string' ? parseYouTubeUrl(x)?.url : undefined)).filter((x): x is string => !!x))].slice(0, MAX_STYLE_LINKS),
-      styleNotes: str(r.styleNotes, 1000)
+      styleNotes: str(r.styleNotes, 1000),
+      // left out entirely when empty, so a saved app from before flows existed stays byte-for-byte the same
+      ...(str(r.area, FLOW_LIMITS.area) ? { area: str(r.area, FLOW_LIMITS.area) } : {}),
+      ...(cleanTags(r.tags).length ? { tags: cleanTags(r.tags) } : {}),
+      ...(VOICE_MODES.includes(r.voiceMode as VoiceMode) ? { voiceMode: r.voiceMode as VoiceMode } : {}),
+      ...(str(r.voiceNotes, FLOW_LIMITS.voiceNotes) ? { voiceNotes: str(r.voiceNotes, FLOW_LIMITS.voiceNotes) } : {})
     }
   }
 }

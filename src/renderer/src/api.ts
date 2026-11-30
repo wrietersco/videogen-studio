@@ -17,9 +17,13 @@ import type { AccountStatus } from '../../main/license/session'
 import type { AccessMode } from '../../main/license/access'
 import type { EntitlementView, PlanId, Policy } from '@shared/plans'
 import type { BrandKitPatch, BrandKitView } from '@shared/brand'
+import type { MapSummary } from '@shared/productMapFlows'
+import type { ProductMapIssue } from '@shared/productMap'
+import type { LiveReport } from '../../main/appRecon/productMap/liveMatch'
 import type { AppInput, ReviewBeat, ReviewEdits, RunEvent, RunRecord, SavedApp } from '@shared/appRecording'
 import type { DecisionAnswer, PariEvent } from '@shared/agentBrief'
 import type { RehearsalAnswer, RehearsalBoard, RehearsalPause } from '@shared/rehearsal'
+export type MapLoad = { ok: true; token: string; fileName: string; summary: MapSummary; warnings: ProductMapIssue[] } | { ok: false; cancelled?: true; fileName: string; errors: ProductMapIssue[]; warnings: ProductMapIssue[] }
 export type { AppInput, ReviewBeat, ReviewEdits, RunEvent, RunRecord, SavedApp }
 import type { BusinessProfile, MarketEvent, MarketJob, MarketRunRecord, MarketStage, VideoCard } from '@shared/marketing'
 import type { FeedbackEntry, FeedbackMode, FeedbackRating } from '@shared/feedback'
@@ -284,6 +288,16 @@ declare global {
         state: () => Promise<{ apps: SavedApp[]; runs: RunRecord[]; ai: { available: boolean; reason?: string }; youtube: { ready: boolean; action?: string }; current: { runId: string; appId: string; rehearsal?: { board: RehearsalBoard | null; pause: RehearsalPause | null; phase: 'check' | 'record'; watch: boolean } } | null }>
         save: (app: AppInput) => Promise<{ ok: true; app: SavedApp } | { ok: false; error: string }>
         remove: (id: string) => Promise<{ ok: boolean; error?: string }>
+        removeMany: (ids: string[]) => Promise<{ ok: true; removed: number } | { ok: false; error: string }>
+        /** copies of flows (settings and sign-in, no videos); the saved route only when asked */
+        duplicate: (ids: string[], opts?: { copyRoute?: boolean }) => Promise<{ ok: true; apps: SavedApp[] } | { ok: false; error: string }>
+        move: (ids: string[], workspaceId: string) => Promise<{ ok: true; moved: number } | { ok: false; error: string }>
+        /** pick a product map (.json) and check it; `testPath` is only honoured when the app runs with test hooks */
+        mapOpen: (testPath?: string) => Promise<MapLoad>
+        mapLive: (token: string, opts?: { login?: string; signInFrom?: string }) => Promise<{ ok: true; report: LiveReport; signedIn: boolean; login: string | null } | { ok: false; error: string }>
+        mapLiveCancel: () => Promise<boolean>
+        mapImport: (token: string, opts?: { jobIds?: string[]; signInFrom?: string }) => Promise<{ ok: true; created: number; updated: number; skipped: Array<{ name: string; why: string }>; dropped: Array<{ name: string; steps: string[] }> } | { ok: false; error: string }>
+        onMapEvent: (cb: (event: { kind: 'page'; token: string; index: number; total: number; name: string; status: string }) => void) => () => void
         rehearsalAnswer: (pauseId: string, answer: RehearsalAnswer) => Promise<boolean>
         /** Point on the picture of a paused recording (0..1 across and down) */
         rehearsalPoint: (pauseId: string, fx: number, fy: number) => Promise<boolean>
