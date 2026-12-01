@@ -230,7 +230,7 @@ export default function Settings() {
             <b> It keeps your selected AI providers and models.</b> When stock is unsuitable, it may use your selected image model; AI calls can incur charges. Review the activity log and cost receipt for the result.
           </div>
           {confirmPilot && !settings.autopilot && (
-            <div className="pop-in mt-3 flex items-center gap-3 rounded-2xl border-2 border-sunny/60 bg-sunny-soft p-3 text-xs text-ink/80">
+            <div data-agent-human className="pop-in mt-3 flex items-center gap-3 rounded-2xl border-2 border-sunny/60 bg-sunny-soft p-3 text-xs text-ink/80">
               <span>Hand these options to the agent?</span>
               <button className="btn-primary" onClick={() => (patch({ autopilot: true }), setConfirmPilot(false))}>Yes, take control</button>
               <button className="btn-ghost" onClick={() => setConfirmPilot(false)}>Cancel</button>

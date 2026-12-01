@@ -63,6 +63,9 @@ export function VideoReference({ value, onChange, durationSec }: { value: VideoC
 
   return (
     <section
+      data-agent="video-reference.dropzone"
+      data-agent-drop
+      data-agent-label="Drop a video to learn from"
       className={`card mt-4 p-5 transition-colors ${over ? 'ring-2 ring-grape' : ''}`}
       onDragOver={(e) => {
         if (!value && [...e.dataTransfer.types].includes('Files')) {

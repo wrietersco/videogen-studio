@@ -240,6 +240,9 @@ export function BrandKitSettings() {
           </>
         ) : (
           <div
+            data-agent="brand.logo-dropzone"
+            data-agent-drop
+            data-agent-label="Drop your logo here"
             onDragOver={(e) => { e.preventDefault(); setOver(true) }}
             onDragLeave={() => setOver(false)}
             onDrop={(e) => {

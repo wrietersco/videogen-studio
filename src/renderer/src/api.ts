@@ -1,5 +1,6 @@
 /** Typed access to the preload bridge + shared types re-declared for the renderer. */
 
+import { agentFilePath } from './agentPaths'
 import type { PipelineEvent } from '../../main/pipeline/orchestrator'
 import type { ProjectMeta } from '../../main/store/projectStore'
 import type { ProviderId, ModelInfo } from '../../main/providers/types'
@@ -164,6 +165,8 @@ export type JobEvent = PipelineEvent & { projectId?: string | null; jobId?: stri
 declare global {
   interface Window {
     api: {
+      /** stop the AI agent that is using the app (disconnects it and turns agent control off) */
+      agent: { stop: () => Promise<boolean> }
       windowControls: {
         minimize: () => void
         toggleMaximize: () => void
@@ -433,4 +436,9 @@ declare global {
   }
 }
 
-export const api = window.api
+const rawApi = window.api
+/** same as window.api, except files an AI agent dropped (which have no OS path) resolve to the path the agent gave */
+export const api: typeof rawApi = {
+  ...rawApi,
+  assets: { ...rawApi.assets, pathForFile: (f: File) => agentFilePath(f) ?? rawApi.assets.pathForFile(f) }
+}

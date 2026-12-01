@@ -321,6 +321,7 @@ export default function Studio({ onOpenEditor, onOpenSettings }: { onOpenEditor:
           <section className="card mt-6 p-5">
             <StepTitle n={1} color="bg-grape" title="Your idea" />
             <textarea
+              data-agent="studio.prompt"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={(e) => {
@@ -699,6 +700,7 @@ export default function Studio({ onOpenEditor, onOpenSettings }: { onOpenEditor:
               </button>
             )}
             <button
+              data-agent="studio.make-video"
               onClick={generate}
               disabled={!prompt.trim() || !cfg || !account || cfg.mode !== account.mode || starting || atCap}
               className="btn-primary flex-1 !rounded-2xl !py-4 !text-lg"

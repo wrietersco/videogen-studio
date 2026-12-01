@@ -6,6 +6,10 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
  */
 
 const api = {
+  /** AI-agent control: the banner's Stop button */
+  agent: {
+    stop: (): Promise<boolean> => ipcRenderer.invoke('agent:stop')
+  },
   windowControls: {
     minimize: () => ipcRenderer.send('win:minimize'),
     toggleMaximize: () => ipcRenderer.send('win:maximize'),

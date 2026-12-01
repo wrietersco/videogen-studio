@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { registerAgentTabs } from './agentBridge'
 import { api } from './api'
 import Studio from './views/Studio'
 import Library from './views/Library'
@@ -83,6 +84,37 @@ export default function App() {
 
   const activeTab = tab === 'editor' ? 'library' : tab
 
+  // AI agents: let the live-screen tools read and change the tab, and show the banner while one is acting
+  const tabRef = useRef(tab)
+  tabRef.current = tab
+  useEffect(() => {
+    registerAgentTabs({ get: () => tabRef.current, set: (t) => setTab(t as Tab) })
+    return () => registerAgentTabs(null)
+  }, [])
+  const [agentUntil, setAgentUntil] = useState(0)
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const on = () => setAgentUntil(Date.now() + 10_000)
+    window.addEventListener('videogen:agent-active', on)
+    return () => window.removeEventListener('videogen:agent-active', on)
+  }, [])
+  useEffect(() => {
+    if (!agentUntil) return
+    const left = agentUntil - Date.now()
+    if (left <= 0) return
+    const t = setTimeout(() => tick((n) => n + 1), left + 50)
+    return () => clearTimeout(t)
+  }, [agentUntil])
+  const agentActive = agentUntil > Date.now()
+  const stopAgent = async () => {
+    setAgentUntil(0)
+    try {
+      await api.agent.stop()
+    } catch {
+      /* nothing to stop */
+    }
+  }
+
   return (
     <div className="flex h-full">
       {/* left menu */}
@@ -99,6 +131,7 @@ export default function App() {
           {TABS.filter((t) => t.id !== 'settings').map((t) => (
             <button
               key={t.id}
+              data-agent={`nav.${t.id}`}
               onClick={() => setTab(t.id)}
               title={t.tip}
               className={`flex items-center ${collapsed ? 'justify-center px-0' : 'px-3.5'} rounded-xl py-2.5 text-left text-sm font-bold transition-all active:scale-95 ${
@@ -124,6 +157,7 @@ export default function App() {
             {TABS.filter((t) => t.id === 'settings').map((t) => (
               <button
                 key={t.id}
+                data-agent={`nav.${t.id}`}
                 onClick={() => setTab(t.id)}
                 title={t.tip}
                 className={`flex items-center ${collapsed ? 'justify-center px-0' : 'px-3.5'} rounded-xl py-2.5 text-left text-sm font-bold transition-all active:scale-95 ${
@@ -149,7 +183,7 @@ export default function App() {
       {/* window bar: project switcher, drag area, controls */}
       <div className="titlebar-drag flex h-11 shrink-0 items-stretch justify-between">
         <div className="flex min-w-0 items-center pl-4">{!gate && <ProjectSwitcher onManage={openProjects} />}</div>
-        <div className="titlebar-nothing flex items-stretch">
+        <div className="titlebar-nothing flex items-stretch" data-agent-human>
           {/* window controls — Windows style, full-height hit targets */}
           <div className="flex items-stretch">
             <button
@@ -181,6 +215,15 @@ export default function App() {
         </div>
       </div>
 
+
+      {agentActive && (
+        <div role="status" className="flex shrink-0 items-center justify-between gap-3 bg-grape px-4 py-1.5 text-sm font-bold text-white" data-agent-human>
+          <span>🤖 An AI agent is using the app</span>
+          <button data-agent="agent.stop" onClick={stopAgent} className="rounded-lg bg-white px-3 py-0.5 text-xs font-black text-grape hover:bg-white/90">
+            Stop
+          </button>
+        </div>
+      )}
 
       <Updater mode="banner" />
 
