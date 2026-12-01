@@ -43,6 +43,8 @@ export interface Settings {
   autopilot: boolean
   /** use the provider keys above instead of the plan's AI — only honoured when the licence allows own keys */
   useOwnKeys: boolean
+  /** let AI agents (Claude Code, Claude Desktop, Cursor…) use the app through MCP; off until the person turns it on */
+  agentControl: { enabled: boolean; port: number }
 }
 
 export const DEFAULT_MEDIA: MediaSettings = {
@@ -66,5 +68,6 @@ export const DEFAULT_SETTINGS: Settings = {
   reuse: 'smart',
   sharing: 'local',
   autopilot: true,
-  useOwnKeys: false
+  useOwnKeys: false,
+  agentControl: { enabled: false, port: 47821 }
 }

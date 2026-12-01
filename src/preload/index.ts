@@ -282,6 +282,13 @@ const api = {
     setLogo: (id: string, path?: string, slot?: string) => ipcRenderer.invoke('brand:setLogo', id, path, slot),
     removeLogo: (id: string) => ipcRenderer.invoke('brand:removeLogo', id)
   },
+  /** Settings → AI agents */
+  agent: {
+    state: () => ipcRenderer.invoke('agent:state'),
+    setEnabled: (enabled: boolean) => ipcRenderer.invoke('agent:setEnabled', enabled),
+    setPort: (port: number) => ipcRenderer.invoke('agent:setPort', port),
+    regenerateToken: () => ipcRenderer.invoke('agent:regenerateToken')
+  },
   stock: {
     search: (kind: string, query: string, orientation?: string) => ipcRenderer.invoke('stock:search', kind, query, orientation),
     download: (r: unknown, tags?: string[]) => ipcRenderer.invoke('stock:download', r, tags)

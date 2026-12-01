@@ -425,12 +425,31 @@ declare global {
         setLogo: (id: string, path?: string, slot?: 'onDark' | 'onLight') => Promise<BrandResult>
         removeLogo: (id: string) => Promise<BrandResult>
       }
+      agent: {
+        state: () => Promise<AgentAccessState>
+        setEnabled: (enabled: boolean) => Promise<AgentAccessState>
+        setPort: (port: number) => Promise<AgentAccessState>
+        regenerateToken: () => Promise<AgentAccessState>
+      }
       stock: {
         search: (kind: AssetKind, query: string, orientation?: Orientation) => Promise<{ results: StockResult[]; errors: string[] }>
         download: (r: StockResult, tags?: string[]) => Promise<AssetMeta>
       }
     }
   }
+}
+
+/** Settings → AI agents */
+export interface AgentAccessState {
+  enabled: boolean
+  port: number
+  running: boolean
+  url: string
+  token: string
+  error: string
+  relayScript: string
+  relayCommand: string
+  tokenFile: string
 }
 
 export const api = window.api

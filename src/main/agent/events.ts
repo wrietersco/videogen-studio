@@ -1,0 +1,87 @@
+/** Ring buffer of everything the app pushes to its window, so agents can follow long jobs. */
+
+export interface AgentEvent {
+  seq: number
+  at: number
+  channel: string
+  payload: unknown
+}
+
+const MAX = 1000
+const buffer: AgentEvent[] = []
+let seq = 0
+let waiters: Array<() => void> = []
+/** latest generation job list (gen:jobs) */
+let genJobs: Array<{ id: string; projectId: string | null }> = []
+
+export function recordEvent(channel: string, payload: unknown): void {
+  if (channel === 'gen:jobs' && Array.isArray(payload)) genJobs = payload as typeof genJobs
+  let safe: unknown = payload
+  try {
+    safe = JSON.parse(JSON.stringify(payload ?? null))
+  } catch {
+    safe = String(payload)
+  }
+  buffer.push({ seq: ++seq, at: Date.now(), channel, payload: safe })
+  if (buffer.length > MAX) buffer.splice(0, buffer.length - MAX)
+  const w = waiters
+  waiters = []
+  for (const f of w) f()
+}
+
+export const latestSeq = (): number => seq
+
+export function getEvents(since = 0, limit = 200, channel?: string): { events: AgentEvent[]; latest: number; dropped: boolean } {
+  const oldest = buffer[0]?.seq ?? seq + 1
+  const events = buffer.filter((e) => e.seq > since && (!channel || e.channel === channel)).slice(0, limit)
+  return { events, latest: seq, dropped: since > 0 && since + 1 < oldest }
+}
+
+const idsOf = (p: unknown): string[] => {
+  if (!p || typeof p !== 'object') return []
+  const o = p as Record<string, unknown>
+  return ['jobId', 'projectId', 'runId', 'businessId'].map((k) => o[k]).filter((v): v is string => typeof v === 'string')
+}
+
+/** does this event end a job (any of the app's long jobs)? */
+export function isTerminal(e: AgentEvent): boolean {
+  const p = e.payload as Record<string, unknown> | null
+  if (!p || typeof p !== 'object') return false
+  if (e.channel === 'gen:event') return p.stage === 'pipeline' && (p.status === 'failed' || p.status === 'cancelled' || p.status === 'done')
+  if (e.channel === 'footage:event') return p.status === 'done' || p.status === 'failed' || p.status === 'cancelled'
+  if (e.channel === 'market:event' || e.channel === 'apprec:event') return p.kind === 'done' || p.kind === 'failed' || p.kind === 'cancelled'
+  return false
+}
+
+/**
+ * Wait until a job ends. `jobId` may be a generation job id, a project id, an
+ * app-recording/market run id, a business id or a footage project id.
+ */
+export async function waitForJob(jobId: string, timeoutS: number): Promise<{ done: boolean; timedOut: boolean; events: AgentEvent[]; latest: number }> {
+  const deadline = Date.now() + Math.max(1, Math.min(timeoutS, 600)) * 1000
+  const mine = (e: AgentEvent) => idsOf(e.payload).includes(jobId)
+  const genActive = () => genJobs.some((j) => j.id === jobId || j.projectId === jobId)
+  const finished = () => {
+    if (genActive()) return false
+    const last = [...buffer].reverse().find(mine)
+    if (!last) return false
+    return isTerminal(last) || last.channel === 'gen:event'
+  }
+  for (;;) {
+    if (finished()) break
+    const left = deadline - Date.now()
+    if (left <= 0) break
+    await new Promise<void>((res) => {
+      const t = setTimeout(res, Math.min(left, 2000))
+      waiters.push(() => {
+        clearTimeout(t)
+        res()
+      })
+    })
+  }
+  const done = finished()
+  const events = buffer.filter(mine).slice(-50)
+  return { done, timedOut: !done, events, latest: seq }
+}
+
+export const activeGenJobs = (): typeof genJobs => genJobs

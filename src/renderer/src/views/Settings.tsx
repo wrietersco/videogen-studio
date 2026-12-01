@@ -4,6 +4,7 @@ import { ALL_ROLES, PROVIDER_CAPABILITIES, ROLE_LABELS, ROLE_PRIORITY, enforceEx
 import { api, type KeyId, type MediaSettings, type ModelInfo, type ProviderId, type ProviderStatus, type SettingsView } from '../api'
 import { Chip, Meter, Section } from '../components/ui'
 import Updater from '../components/Updater'
+import AgentAccess from '../components/AgentAccess'
 import { BrandKitSettings } from '../components/BrandKit'
 import { PlanPanel, seesInternals, useAccount } from '../components/Account'
 import { PLAN_IDS, DEFAULT_POLICY } from '@shared/plans'
@@ -240,6 +241,10 @@ export default function Settings() {
 
         <Section icon="🔄" title="App updates" hint="Get the newest version straight from GitHub — one click, and your videos and keys stay put." tone="cyan">
           <Updater mode="card" />
+        </Section>
+
+        <Section icon="🔌" title="AI agents" hint="Let Claude, Cursor or another AI assistant use VideoGen Studio for you, while you keep using it too. Off until you turn it on." tone="violet">
+          <AgentAccess />
         </Section>
 
         {/* keys */}

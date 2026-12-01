@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, safeStorage, shell, Tray, Menu, nativeImage } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell, Tray, Menu, nativeImage } from 'electron'
 import { moveTargetOf } from './workspace/move'
 import { projectVoiceOf, type ProjectVoice } from '../shared/projectVoice'
 import { workspaceOf } from '../shared/workspace'
@@ -56,6 +56,12 @@ import { AccountError, AccountSession, newProjectKey, type AccountStatus } from 
 import { accessMode, effectiveSettings, programmaticSettings, type AccessMode } from './license/access'
 import { setManagedRouter, withProject } from './license/route'
 import { setClipCap } from './director/director'
+import { installRegistry } from './agent/registry'
+import { recordEvent } from './agent/events'
+import { createAgentControl, DEFAULT_AGENT_PORT } from './agent/control'
+
+// every ipcMain.handle from here on is recorded, so AI agents get the same actions as the screen
+installRegistry(ipcMain)
 
 /**
  * Electron main process — owns the pipeline, project store, provider keys
@@ -268,7 +274,7 @@ function loadSettings(): void {
   if (!existsSync(settingsPath)) return
   try {
     const raw = JSON.parse(readFileSync(settingsPath, 'utf8')) as Partial<Settings>
-    settings = { ...settings, ...raw, media: { ...DEFAULT_MEDIA, ...(raw.media ?? {}) } }
+    settings = { ...settings, ...raw, media: { ...DEFAULT_MEDIA, ...(raw.media ?? {}) }, agentControl: { ...DEFAULT_SETTINGS.agentControl, ...(raw.agentControl ?? {}) } }
   } catch {
     /* corrupt settings — keep defaults */
   }
@@ -400,6 +406,7 @@ function jobGate(projectId: string | null): { ok: false; error: string } | null 
 }
 
 function emit(channel: string, payload: unknown): void {
+  recordEvent(channel, payload)
   win?.webContents.send(channel, payload)
 }
 
@@ -896,6 +903,45 @@ function registerIpc(): void {
   })
 }
 
+
+// ---------------- AI-agent access (MCP) ----------------
+
+let agentControl: ReturnType<typeof createAgentControl> | null = null
+
+/** Settings → AI agents: off by default; the person turns it on, and can switch it off at any time */
+function startAgentControl(): void {
+  const packaged = app.isPackaged
+  agentControl = createAgentControl({
+    userData: app.getPath('userData'),
+    config: () => settings.agentControl,
+    save: (patch) => {
+      settings.agentControl = { ...settings.agentControl, ...patch }
+      saveSettings()
+    },
+    version: app.getVersion(),
+    relay: {
+      script: join(app.getAppPath(), 'resources', 'agent', 'mcp-stdio.mjs'),
+      // the installed app runs the relay with its own bundled Node; in development any `node` works
+      command: packaged ? process.execPath : 'node'
+    },
+    context: {
+      window: () => win,
+      confirm: async (question) => {
+        const parent = win && !win.isDestroyed() && win.isVisible() ? win : null
+        const opts = { type: 'question' as const, buttons: ['Allow', 'Deny'], defaultId: 1, cancelId: 1, title: 'An AI agent is asking', message: question, detail: 'It is connected through Settings → AI agents.', noLink: true }
+        const r = await (parent ? dialog.showMessageBox(parent, opts) : dialog.showMessageBox(opts))
+        return r.response === 0
+      }
+    }
+  })
+  const control = agentControl
+  ipcMain.handle('agent:state', () => control.state())
+  ipcMain.handle('agent:setEnabled', (_e, enabled: unknown) => control.setEnabled(enabled === true))
+  ipcMain.handle('agent:setPort', (_e, port: unknown) => control.setPort(Number(port ?? DEFAULT_AGENT_PORT)))
+  ipcMain.handle('agent:regenerateToken', () => control.regenerateToken())
+  void control.apply()
+}
+
 // ---------------- headless generation (electron . --headless-gen=<json>) ----------------
 
 const HEADLESS_FLAG = '--headless-gen='
@@ -1188,6 +1234,7 @@ if (headlessFile) {
     registerFeedbackIpc(feedbackStore)
     createWindow()
     createTray()
+    startAgentControl()
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
       else showMainWindow()
@@ -1197,6 +1244,7 @@ if (headlessFile) {
 
 app.on('before-quit', () => {
   quitting = true
+  void agentControl?.stop()
 })
 
 app.on('window-all-closed', () => {
