@@ -284,10 +284,17 @@ const api = {
   },
   /** Settings → AI agents */
   agent: {
+    /** the banner's Stop button */
+    stop: (): Promise<boolean> => ipcRenderer.invoke('agent:stop'),
     state: () => ipcRenderer.invoke('agent:state'),
     setEnabled: (enabled: boolean) => ipcRenderer.invoke('agent:setEnabled', enabled),
     setPort: (port: number) => ipcRenderer.invoke('agent:setPort', port),
-    regenerateToken: () => ipcRenderer.invoke('agent:regenerateToken')
+    regenerateToken: () => ipcRenderer.invoke('agent:regenerateToken'),
+    onChange: (cb: (state: unknown) => void) => {
+      const listener = (_e: unknown, payload: unknown) => cb(payload)
+      ipcRenderer.on('agent:changed', listener)
+      return () => ipcRenderer.removeListener('agent:changed', listener)
+    }
   },
   stock: {
     search: (kind: string, query: string, orientation?: string) => ipcRenderer.invoke('stock:search', kind, query, orientation),

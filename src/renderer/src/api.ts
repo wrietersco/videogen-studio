@@ -1,5 +1,6 @@
 /** Typed access to the preload bridge + shared types re-declared for the renderer. */
 
+import { agentFilePath } from './agentPaths'
 import type { PipelineEvent } from '../../main/pipeline/orchestrator'
 import type { ProjectMeta } from '../../main/store/projectStore'
 import type { ProviderId, ModelInfo } from '../../main/providers/types'
@@ -426,10 +427,13 @@ declare global {
         removeLogo: (id: string) => Promise<BrandResult>
       }
       agent: {
+        /** stop the AI agent that is using the app (disconnects it and turns agent control off) */
+        stop: () => Promise<boolean>
         state: () => Promise<AgentAccessState>
         setEnabled: (enabled: boolean) => Promise<AgentAccessState>
         setPort: (port: number) => Promise<AgentAccessState>
         regenerateToken: () => Promise<AgentAccessState>
+        onChange: (cb: (state: AgentAccessState) => void) => () => void
       }
       stock: {
         search: (kind: AssetKind, query: string, orientation?: Orientation) => Promise<{ results: StockResult[]; errors: string[] }>
@@ -452,4 +456,9 @@ export interface AgentAccessState {
   tokenFile: string
 }
 
-export const api = window.api
+const rawApi = window.api
+/** same as window.api, except files an AI agent dropped (which have no OS path) resolve to the path the agent gave */
+export const api: typeof rawApi = {
+  ...rawApi,
+  assets: { ...rawApi.assets, pathForFile: (f: File) => agentFilePath(f) ?? rawApi.assets.pathForFile(f) }
+}

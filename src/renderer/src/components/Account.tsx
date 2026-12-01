@@ -145,7 +145,7 @@ export function PlanPanel({ status, onChange }: { status: AccountState; onChange
           <button className="btn-ghost" disabled={busy} onClick={() => run(() => api.account.refresh(), '✓ Up to date')}>
             Refresh
           </button>
-          <button className="btn-ghost" disabled={busy} onClick={() => run(() => api.account.signOut())}>
+          <button data-agent-human className="btn-ghost" disabled={busy} onClick={() => run(() => api.account.signOut())}>
             Sign out
           </button>
         </div>
@@ -175,7 +175,7 @@ export function PlanPanel({ status, onChange }: { status: AccountState; onChange
       )}
       {ent && !ent.aiAllowed && status.emailVerified && <div className="rounded-xl bg-coral-soft px-3 py-2 text-xs font-semibold text-coral">{ent.aiBlockedReason}</div>}
 
-      <div className="rounded-2xl border-2 border-ink/10 bg-white p-4">
+      <div data-agent-human className="rounded-2xl border-2 border-ink/10 bg-white p-4">
         <div className="text-sm font-black">🔑 Licence key</div>
         {view?.license ? (
           <div className="mt-1 flex flex-wrap items-center gap-3 text-xs">
@@ -245,7 +245,7 @@ export function PlanPanel({ status, onChange }: { status: AccountState; onChange
                     </button>
                   </span>
                 </div>
-                <button className="btn-primary w-full" disabled={busy} onClick={() => void runRequests(() => api.account.requestUpgrade(id, seats), `Request sent: ${plans[id].label}, ${seats} seat${seats === 1 ? '' : 's'}. We will email you.`)}>
+                <button data-agent-human className="btn-primary w-full" disabled={busy} onClick={() => void runRequests(() => api.account.requestUpgrade(id, seats), `Request sent: ${plans[id].label}, ${seats} seat${seats === 1 ? '' : 's'}. We will email you.`)}>
                   Get {plans[id].label}
                 </button>
               </div>
@@ -257,7 +257,7 @@ export function PlanPanel({ status, onChange }: { status: AccountState; onChange
       <ContactUs />
 
       {view?.devices && view.devices.length > 0 && (
-        <details>
+        <details data-agent-human>
           <summary className="cursor-pointer text-xs font-bold text-ink/60">Computers signed in to this account ({view.devices.length})</summary>
           <div className="mt-2 space-y-1">
             {view.devices.map((d) => (

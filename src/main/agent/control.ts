@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { startMcpHttp, type RunningMcp } from './server'
 import { buildTools } from './tools'
+import { AGENT_INSTRUCTIONS } from './guide'
 import type { AgentContext } from './types'
 
 export const DEFAULT_AGENT_PORT = 47821
@@ -79,7 +80,7 @@ export function createAgentControl(deps: AgentControlDeps) {
     error = ''
     if (c.enabled) {
       try {
-        running = await startMcpHttp({ port: c.port, token: getToken, tools: buildTools, ctx: deps.context, version: deps.version })
+        running = await startMcpHttp({ port: c.port, token: getToken, tools: buildTools, ctx: deps.context, version: deps.version, instructions: AGENT_INSTRUCTIONS })
       } catch (err) {
         const code = (err as NodeJS.ErrnoException)?.code
         error = code === 'EADDRINUSE' ? `Port ${c.port} is already used by another program. Pick another port.` : `Could not start: ${err instanceof Error ? err.message : String(err)}`

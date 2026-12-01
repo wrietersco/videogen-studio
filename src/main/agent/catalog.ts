@@ -103,6 +103,7 @@ export const CHANNELS: ChannelSpec[] = [
   human('agent:state', 'agent_state', 'Managing AI-agent access is done by the person in Settings.'),
   human('agent:setEnabled', 'agent_set_enabled', 'Turning AI-agent access on or off is done by the person.'),
   human('agent:setPort', 'agent_set_port', 'The AI-agent address is changed by the person.'),
+  human('agent:stop', 'agent_stop', 'The Stop button in the banner is for the person.'),
   human('agent:regenerateToken', 'agent_regenerate_token', 'The AI-agent token is changed by the person.'),
 
   // ---------------------------------------------------------------- creating videos

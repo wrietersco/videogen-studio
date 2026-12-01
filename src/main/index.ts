@@ -59,6 +59,7 @@ import { setClipCap } from './director/director'
 import { installRegistry } from './agent/registry'
 import { recordEvent } from './agent/events'
 import { createAgentControl, DEFAULT_AGENT_PORT } from './agent/control'
+import { registerAgentActivityIpc, setAgentStopHandler } from './agent/activity'
 
 // every ipcMain.handle from here on is recorded, so AI agents get the same actions as the screen
 installRegistry(ipcMain)
@@ -939,6 +940,12 @@ function startAgentControl(): void {
   ipcMain.handle('agent:setEnabled', (_e, enabled: unknown) => control.setEnabled(enabled === true))
   ipcMain.handle('agent:setPort', (_e, port: unknown) => control.setPort(Number(port ?? DEFAULT_AGENT_PORT)))
   ipcMain.handle('agent:regenerateToken', () => control.regenerateToken())
+  registerAgentActivityIpc()
+  // the banner's Stop button: cut every agent off and switch agent control off (saved)
+  setAgentStopHandler(async () => {
+    const st = await control.setEnabled(false)
+    win?.webContents.send('agent:changed', st)
+  })
   void control.apply()
 }
 

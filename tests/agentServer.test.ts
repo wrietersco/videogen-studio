@@ -137,3 +137,17 @@ describe('agent events', () => {
     expect(none.timedOut).toBe(true)
   })
 })
+
+describe('agent guide and shortcuts', () => {
+  it('lists the outcome tools first and sends instructions', async () => {
+    const { AGENT_INSTRUCTIONS } = await import('../src/main/agent/guide')
+    const s2 = await startMcpHttp({ port: 0, token: () => TOKEN, tools: buildTools, ctx: { window: () => null, confirm: async () => true }, instructions: AGENT_INSTRUCTIONS })
+    const client = new Client({ name: 'test', version: '1' })
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${s2.port}/mcp`), { requestInit: { headers: { Authorization: `Bearer ${TOKEN}` } } }))
+    const names = (await client.listTools()).tools.map((t) => t.name)
+    expect(names.slice(0, 8)).toEqual(['create_video', 'record_app', 'market_business', 'edit_footage', 'revise_video', 'get_video', 'list_projects', 'list_styles_and_voices'])
+    expect(client.getInstructions()).toMatch(/wait_for_job/)
+    await client.close()
+    await s2.close()
+  })
+})

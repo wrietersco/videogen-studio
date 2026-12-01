@@ -60,6 +60,9 @@ export function ReferencePicker({ refs, onChange, programmatic, onMention }: { r
 
       {refs.length === 0 ? (
         <div
+          data-agent="references.dropzone"
+          data-agent-drop
+          data-agent-label="Drop reference pictures here"
           onDragOver={(e) => { e.preventDefault(); setOver(true) }}
           onDragLeave={() => setOver(false)}
           onDrop={(e) => {

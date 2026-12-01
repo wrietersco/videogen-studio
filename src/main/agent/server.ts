@@ -5,6 +5,8 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { sanitize } from './tools'
+import { markAgentActive } from './activity'
+import { isImageResult } from './uiTools'
 import type { AgentContext, AgentTool } from './types'
 
 export interface McpHttpOptions {
@@ -14,6 +16,8 @@ export interface McpHttpOptions {
   tools: () => AgentTool[]
   ctx: AgentContext
   version?: string
+  /** how-to-start text MCP clients show to the model */
+  instructions?: string
 }
 
 export interface RunningMcp {
@@ -65,7 +69,7 @@ function readBody(req: IncomingMessage): Promise<unknown> {
 const text = (t: string, isError = false) => ({ content: [{ type: 'text' as const, text: t }], ...(isError ? { isError: true } : {}) })
 
 function mcpFor(opts: McpHttpOptions): Server {
-  const server = new Server({ name: 'videogen-studio', version: opts.version ?? '0.0.0' }, { capabilities: { tools: {} } })
+  const server = new Server({ name: 'videogen-studio', version: opts.version ?? '0.0.0' }, { capabilities: { tools: {} }, ...(opts.instructions ? { instructions: opts.instructions } : {}) })
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: opts.tools().map((t) => ({
       name: t.name,
@@ -74,12 +78,17 @@ function mcpFor(opts: McpHttpOptions): Server {
     }))
   }))
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
+    markAgentActive(opts.ctx.window())
     const tool = opts.tools().find((t) => t.name === req.params.name)
     if (!tool || tool.safety === 'human_only') return text(`There is no tool called "${req.params.name}". Use tools/list to see what is available.`, true)
     const parsed = tool.input.safeParse(req.params.arguments ?? {})
     if (!parsed.success) return text(`Invalid arguments for ${tool.name}: ${parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ')}`, true)
     try {
-      const out = sanitize(await tool.run(parsed.data, opts.ctx))
+      const raw = await tool.run(parsed.data, opts.ctx)
+      if (isImageResult(raw)) {
+        return { content: [{ type: 'image' as const, data: raw.data, mimeType: raw.mimeType }, { type: 'text' as const, text: `screenshot ${raw.width}x${raw.height}` }] }
+      }
+      const out = sanitize(raw)
       const json = typeof out === 'string' ? out : JSON.stringify(out, null, 1)
       return text(json ?? 'null')
     } catch (err) {

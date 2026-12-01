@@ -3,6 +3,7 @@ import { CHANNELS, type ChannelSpec } from './catalog'
 import { getEvents, waitForJob } from './events'
 import { hasChannel, invokeChannel } from './registry'
 import { uiTools } from './uiTools'
+import { shortcutTools } from './shortcuts'
 import type { AgentContext, AgentTool } from './types'
 
 /** one file/folder-picker override at a time (a picker answers with the paths the agent gave) */
@@ -95,7 +96,8 @@ const eventTools = (): AgentTool[] => [
 
 /** every tool an agent can use right now (human-only channels are never included) */
 export function buildTools(): AgentTool[] {
-  const tools = [...CHANNELS.filter((c) => c.safety !== 'human_only' && hasChannel(c.channel)).map(channelTool), ...eventTools(), ...uiTools().filter((t) => t.safety !== 'human_only')]
+  // shortcuts first, then the live screen, then job following, then one tool per app action
+  const tools = [...shortcutTools(), ...uiTools().filter((t) => t.safety !== 'human_only'), ...eventTools(), ...CHANNELS.filter((c) => c.safety !== 'human_only' && hasChannel(c.channel)).map(channelTool)]
   const seen = new Set<string>()
   return tools.filter((t) => (seen.has(t.name) ? false : (seen.add(t.name), true)))
 }

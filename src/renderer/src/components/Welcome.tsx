@@ -209,7 +209,7 @@ function AuthCard({ status, onDone, onSkip }: { status: AccountState; onDone: (s
   }
 
   return (
-    <div className="rounded-[28px] bg-white p-6 shadow-[0_30px_70px_-30px_rgba(124,58,237,0.55)] ring-2 ring-ink/5">
+    <div data-agent-human className="rounded-[28px] bg-white p-6 shadow-[0_30px_70px_-30px_rgba(124,58,237,0.55)] ring-2 ring-ink/5">
       <div className="text-lg font-black">Start free in one click</div>
       <p className="mt-1 text-[13px] text-ink/60">No card. No licence key. 3 AI videos every month, unlimited programmatic videos.</p>
 

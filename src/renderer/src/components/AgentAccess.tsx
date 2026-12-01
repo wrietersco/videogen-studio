@@ -16,8 +16,8 @@ const CLIENTS: Array<{ id: Client; label: string; where: string }> = [
   { id: 'other', label: 'Any other AI', where: 'Use these details in any assistant that supports MCP over HTTP.' }
 ]
 
-function snippet(client: Client, s: AgentAccessState): string {
-  const header = `Bearer ${s.token}`
+function snippet(client: Client, s: AgentAccessState, reveal: boolean): string {
+  const header = `Bearer ${reveal ? s.token : '•••••• (press Show to see the token)'}`
   if (client === 'claude-code') return `claude mcp add --transport http videogen-studio ${s.url} --header "Authorization: ${header}"`
   if (client === 'claude-desktop') {
     const env: Record<string, string> = { ELECTRON_RUN_AS_NODE: '1', VIDEOGEN_AGENT_URL: s.url, VIDEOGEN_AGENT_TOKEN_FILE: s.tokenFile }
@@ -63,6 +63,11 @@ export default function AgentAccess() {
   }
   useEffect(() => {
     void load()
+    // the banner's Stop button switches this off from outside
+    return api.agent.onChange((next) => {
+      setS(next)
+      setPort(String(next.port))
+    })
   }, [])
 
   if (!s) return <div className="text-sm text-ink/50">Loading…</div>
@@ -73,11 +78,12 @@ export default function AgentAccess() {
     setS(next)
     setBusy(false)
   }
-  const code = snippet(client, s)
+  const code = snippet(client, s, showToken)
+  const realCode = snippet(client, s, true)
   const masked = '•'.repeat(24)
 
   return (
-    <div>
+    <div data-agent-human>
       <label className="flex cursor-pointer items-center gap-3 text-sm font-bold">
         <input type="checkbox" checked={s.enabled} disabled={busy} onChange={(e) => void toggle(e.target.checked)} className="h-4 w-4 accent-grape" />
         Let AI assistants use VideoGen Studio
@@ -149,7 +155,7 @@ export default function AgentAccess() {
             <div className="mt-2 text-[12px] text-ink/60">{CLIENTS.find((c) => c.id === client)?.where}</div>
             <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-2xl bg-ink/5 p-3 text-[11px]">{code}</pre>
             <div className="mt-2">
-              <CopyButton text={code} label="Copy these lines" />
+              <CopyButton text={realCode} label="Copy these lines" />
             </div>
             <div className="mt-2 text-[11px] text-ink/50">
               Only programs on this computer can connect, and only with the token. Keep the token private. VideoGen Studio must be open for an assistant to use it.

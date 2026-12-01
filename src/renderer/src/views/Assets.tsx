@@ -64,6 +64,9 @@ export default function Assets() {
 
   return (
     <div
+      data-agent="library.dropzone"
+      data-agent-drop
+      data-agent-label="Drop files anywhere on the Library to add them"
       className="page-bg relative flex h-full flex-col"
       onDragOver={(e) => {
         e.preventDefault()
