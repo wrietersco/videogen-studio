@@ -57,7 +57,7 @@ export function isTerminal(e: AgentEvent): boolean {
  * Wait until a job ends. `jobId` may be a generation job id, a project id, an
  * app-recording/market run id, a business id or a footage project id.
  */
-export async function waitForJob(jobId: string, timeoutS: number): Promise<{ done: boolean; timedOut: boolean; events: AgentEvent[]; latest: number }> {
+export async function waitForJob(jobId: string, timeoutS: number): Promise<{ done: boolean; timedOut: boolean; status: string; events: AgentEvent[]; latest: number }> {
   const deadline = Date.now() + Math.max(1, Math.min(timeoutS, 55)) * 1000
   const mine = (e: AgentEvent) => idsOf(e.payload).includes(jobId)
   const genActive = () => genJobs.some((j) => j.id === jobId || j.projectId === jobId)
@@ -80,8 +80,19 @@ export async function waitForJob(jobId: string, timeoutS: number): Promise<{ don
     })
   }
   const done = finished()
-  const events = buffer.filter(mine).slice(-50)
-  return { done, timedOut: !done, events, latest: seq }
+  const all = buffer.filter(mine)
+  const events = all.slice(done ? -50 : -6)
+  return { done, timedOut: !done, status: describeProgress(all, done), events, latest: seq }
+}
+
+/** one plain sentence on where a job is, so an agent can tell "still working" from "stuck" */
+function describeProgress(evs: AgentEvent[], done: boolean): string {
+  const last = evs[evs.length - 1]
+  if (!last) return done ? 'finished' : 'no news about this job yet (it may not have started, or the id is wrong)'
+  const p = (last.payload ?? {}) as Record<string, unknown>
+  const where = [p.stage ?? p.kind ?? p.job, p.status, typeof p.pct === 'number' ? `${Math.round(p.pct)}%` : '', p.message ?? p.phase ?? ''].filter((x) => x !== '' && x != null).join(' ')
+  const ago = Math.round((Date.now() - last.at) / 1000)
+  return done ? `finished (last: ${where})` : `still working — last news ${ago}s ago: ${where}. Long videos take several minutes; keep calling wait_for_job.`
 }
 
 export const activeGenJobs = (): typeof genJobs => genJobs

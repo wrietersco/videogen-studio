@@ -44,7 +44,7 @@ export function shortcutTools(): AgentTool[] {
     {
       name: 'create_video',
       description:
-        'Make a video from an idea (the Create tab). Returns {job_id, project_id} at once; follow with wait_for_job(job_id), then get_video(project_id). Set free:true to use the free programmatic engine (no AI calls, no cost); otherwise it uses the person\'s plan or keys with the same credit and money checks as the screen.',
+        'Make a video from an idea (the Create tab). Returns {job_id, project_id} at once; follow with wait_for_job(job_id) (repeat while it says still working: a video takes 3–10 minutes), then get_video(project_id), which gives the file path. duration_sec is only a hint — the app may pick another length. Set free:true to use the free programmatic engine (no AI calls, no cost); otherwise it uses the person\'s plan or keys with the same credit and money checks as the screen.',
       input: z.object({
         prompt: z.string().describe('what the video is about — facts, names and wording to keep'),
         platform: z.enum(PLATFORMS).optional().describe('where it will be posted (decides shape and length)'),
@@ -74,7 +74,7 @@ export function shortcutTools(): AgentTool[] {
     {
       name: 'record_app',
       description:
-        'Record a screen video of a web app (the Record an app tab). Give either app_id of a saved app, or `app` (the same object apprec_save takes: name, url, steps…) to save and record it. Returns {job_id: run id}; follow with wait_for_job. The recording explores on its own; the person signs in once with apprec_sign_in_once if the app needs a login.',
+        'Record a screen video of a web app (the Record an app tab). Give either app_id of a saved app, or `app` (the same object apprec_save takes: name, url, steps…) to save and record it. Returns {job_id: run id}; follow with wait_for_job, then apprec_state (the finished run lists its video file) or apprec_play. The recording explores on its own; the person signs in once with apprec_sign_in_once if the app needs a login.',
       input: z.object({
         app_id: z.string().optional(),
         app: z.record(z.string(), z.any()).optional().describe('a new or changed saved app: {name, url, steps?, …}'),
@@ -100,7 +100,7 @@ export function shortcutTools(): AgentTool[] {
     {
       name: 'market_business',
       description:
-        'Market a business (the Market my business tab). Step 1: pass `domain` (website address) — the site is read and video ideas are made; returns {job_id: business id}; follow with wait_for_job, then market_state to see the idea cards. Step 2: pass business_id and card_id to make the film for one idea; returns {job_id: run id}.',
+        'Market a business (the Market my business tab). Step 1: pass `domain` (website address) — the site is read and video ideas are made; returns {job_id: business id}; follow with wait_for_job, then market_state to see the idea cards. Step 2: pass business_id and card_id to make the film for one idea; returns {job_id: run id}; when finished, market_state lists the run with its video file. Making a film uses AI like the screen does (counted against the plan).',
       input: z.object({ domain: z.string().optional(), business_id: z.string().optional(), card_id: z.string().optional() }),
       safety: 'open',
       async run(a, ctx) {
