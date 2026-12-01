@@ -6,6 +6,7 @@
 //   VIDEOGEN_AGENT_URL         default http://127.0.0.1:47821/mcp
 //   VIDEOGEN_AGENT_TOKEN_FILE  path of the app's `agent-token` file (in its user-data folder)
 //   VIDEOGEN_APP_EXE           the app to start when it is not running (optional)
+//   VIDEOGEN_APP_ARGS          JSON array of arguments for it (optional)
 //
 // Run it with the app's own program as Node: ELECTRON_RUN_AS_NODE=1 "VideoGen Studio.exe" mcp-stdio.mjs
 
@@ -16,6 +17,15 @@ import { createInterface } from 'node:readline'
 const URL_ = process.env.VIDEOGEN_AGENT_URL || 'http://127.0.0.1:47821/mcp'
 const TOKEN_FILE = process.env.VIDEOGEN_AGENT_TOKEN_FILE || ''
 const APP_EXE = process.env.VIDEOGEN_APP_EXE || ''
+// optional: arguments for the app (a JSON array), e.g. when starting a development copy
+const APP_ARGS = (() => {
+  try {
+    const a = JSON.parse(process.env.VIDEOGEN_APP_ARGS || '[]')
+    return Array.isArray(a) ? a.map(String) : []
+  } catch {
+    return []
+  }
+})()
 
 let launched = false
 
@@ -39,7 +49,7 @@ function startApp() {
   launched = true
   const env = { ...process.env }
   delete env.ELECTRON_RUN_AS_NODE
-  spawn(APP_EXE, [], { detached: true, stdio: 'ignore', env }).unref()
+  spawn(APP_EXE, APP_ARGS, { detached: true, stdio: 'ignore', env }).unref()
   return true
 }
 
