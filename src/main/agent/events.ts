@@ -58,7 +58,7 @@ export function isTerminal(e: AgentEvent): boolean {
  * app-recording/market run id, a business id or a footage project id.
  */
 export async function waitForJob(jobId: string, timeoutS: number): Promise<{ done: boolean; timedOut: boolean; events: AgentEvent[]; latest: number }> {
-  const deadline = Date.now() + Math.max(1, Math.min(timeoutS, 600)) * 1000
+  const deadline = Date.now() + Math.max(1, Math.min(timeoutS, 55)) * 1000
   const mine = (e: AgentEvent) => idsOf(e.payload).includes(jobId)
   const genActive = () => genJobs.some((j) => j.id === jobId || j.projectId === jobId)
   const finished = () => {

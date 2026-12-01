@@ -97,5 +97,5 @@ rl.on('line', (line) => {
 })
 rl.on('close', async () => {
   await Promise.allSettled([...pending])
-  process.exit(0)
+  process.exitCode = 0
 })

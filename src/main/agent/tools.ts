@@ -84,11 +84,11 @@ const eventTools = (): AgentTool[] => [
   {
     name: 'wait_for_job',
     description:
-      'Wait until a long job ends, or until timeout_s seconds pass (max 600). job_id can be a video job id or project id (from video_jobs / get_events), an app-recording run id, a business id or run id from Market, or a footage project id. Returns {done, timedOut, events (the latest events of that job)}. If timedOut, call it again.',
-    input: z.object({ job_id: z.string(), timeout_s: z.number().optional().describe('default 120') }),
+      'Wait until a long job ends, or until timeout_s seconds pass (max 55, so clients with a 60 s limit do not give up; just call it again). job_id can be a video job id or project id (from video_jobs / get_events), an app-recording run id, a business id or run id from Market, or a footage project id. Returns {done, timedOut, events (the latest events of that job)}. If timedOut, call it again.',
+    input: z.object({ job_id: z.string(), timeout_s: z.number().optional().describe('default 45') }),
     safety: 'open',
     async run(a: { job_id: string; timeout_s?: number }) {
-      return waitForJob(a.job_id, a.timeout_s ?? 120)
+      return waitForJob(a.job_id, a.timeout_s ?? 45)
     }
   }
 ]
