@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { startMcpHttp, type RunningMcp } from './server'
 import { buildTools } from './tools'
 import { AGENT_INSTRUCTIONS } from './guide'
+import { addSecret } from './logs'
 import type { AgentContext } from './types'
 
 export const DEFAULT_AGENT_PORT = 47821
@@ -51,7 +52,11 @@ export function createAgentControl(deps: AgentControlDeps) {
   let token = ''
   let running: RunningMcp | null = null
   let error = ''
-  const getToken = (): string => (token ||= readOrCreateToken(tokenFile))
+  const getToken = (): string => {
+    token ||= readOrCreateToken(tokenFile)
+    addSecret(token)
+    return token
+  }
 
   const state = (): AgentControlState => {
     const c = deps.config()
@@ -109,6 +114,7 @@ export function createAgentControl(deps: AgentControlDeps) {
     /** a new token: the old one stops working at once */
     regenerateToken(): AgentControlState {
       token = readOrCreateToken(tokenFile, true)
+      addSecret(token)
       return state()
     }
   }

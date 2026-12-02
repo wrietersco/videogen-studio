@@ -41,16 +41,23 @@ export class Pauser {
     say?: (text: string) => void
     edit?: () => void
     touch: () => void
+    extend: () => void
   } | null = null
   /** the step the person asked to change, until it is taken */
   private wanted: string | null = null
 
   constructor(
-    private readonly o: { timeoutMs?: number; pollMs?: number; signal?: AbortSignal } = {}
+    private readonly o: { timeoutMs?: number | (() => number); pollMs?: number; signal?: AbortSignal } = {}
   ) {}
 
   get timeoutMs(): number {
-    return this.o.timeoutMs ?? REHEARSAL_TIMEOUT_MS
+    const t = this.o.timeoutMs
+    return (typeof t === 'function' ? t() : t) ?? REHEARSAL_TIMEOUT_MS
+  }
+
+  /** the wait may have become longer (an AI agent arrived): give the open pause the longer time */
+  extend(): void {
+    this.current?.extend()
   }
 
   /** the person's choice; false = there is no such pause (any more), or it does not take that answer */
@@ -143,6 +150,10 @@ export class Pauser {
         accept: w.accept,
         resolve: (answer) => finish({ type: 'answer', answer }),
         touch: () => {
+          if (deadline - Date.now() < this.timeoutMs - 1000) arm()
+        },
+        // only ever longer: the time already waited is not taken back
+        extend: () => {
           if (deadline - Date.now() < this.timeoutMs - 1000) arm()
         },
         ...(w.places ? { place: (at: { fx: number; fy: number }) => finish({ type: 'event', value: at as E }) } : {}),

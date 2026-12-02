@@ -60,9 +60,12 @@ import { installRegistry } from './agent/registry'
 import { recordEvent } from './agent/events'
 import { createAgentControl, DEFAULT_AGENT_PORT } from './agent/control'
 import { registerAgentActivityIpc, setAgentStopHandler } from './agent/activity'
+import { captureMainConsole, rendererConsoleListener } from './agent/logs'
 
 // every ipcMain.handle from here on is recorded, so AI agents get the same actions as the screen
 installRegistry(ipcMain)
+// keep a copy of the app's own output for AI agents (read_logs); the original output is unchanged
+captureMainConsole()
 
 /**
  * Electron main process — owns the pipeline, project store, provider keys
@@ -350,6 +353,7 @@ function createWindow(): void {
       sandbox: false
     }
   })
+  win.webContents.on('console-message', rendererConsoleListener() as never)
   if (process.env.ELECTRON_RENDERER_URL) {
     win.loadURL(process.env.ELECTRON_RENDERER_URL)
   } else {

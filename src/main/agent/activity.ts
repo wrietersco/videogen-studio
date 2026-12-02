@@ -10,6 +10,26 @@ import { ipcMain, type BrowserWindow } from 'electron'
 
 let stopHandler: (() => void | Promise<void>) | null = null
 let lastPulse = 0
+let lastAgentAt = 0
+const listeners = new Set<() => void>()
+
+/** how long after its last call an agent still counts as "around" (pauses wait longer for it) */
+export const AGENT_AROUND_MS = 5 * 60_000
+
+export function agentRecentlyActive(withinMs = AGENT_AROUND_MS): boolean {
+  return lastAgentAt > 0 && Date.now() - lastAgentAt < withinMs
+}
+
+/** told on every agent call, so a pause that is already counting down can be given the longer wait */
+export function onAgentActive(cb: () => void): () => void {
+  listeners.add(cb)
+  return () => listeners.delete(cb)
+}
+
+/** forget the agent (it was stopped) */
+export function clearAgentActivity(): void {
+  lastAgentAt = 0
+}
 
 export function setAgentStopHandler(fn: (() => void | Promise<void>) | null): void {
   stopHandler = fn
@@ -19,6 +39,7 @@ export function setAgentStopHandler(fn: (() => void | Promise<void>) | null): vo
 export function registerAgentActivityIpc(): void {
   ipcMain.handle('agent:stop', async () => {
     if (!stopHandler) return false
+    clearAgentActivity()
     await stopHandler()
     return true
   })
@@ -26,6 +47,14 @@ export function registerAgentActivityIpc(): void {
 
 /** tell the window an agent just acted (the banner stays up for ~10 s after the last one) */
 export function markAgentActive(win: BrowserWindow | null | undefined): void {
+  lastAgentAt = Date.now()
+  for (const cb of listeners) {
+    try {
+      cb()
+    } catch {
+      /* a listener must never break a tool call */
+    }
+  }
   if (!win || win.isDestroyed()) return
   const now = Date.now()
   if (now - lastPulse < 1000) return

@@ -25,6 +25,12 @@ Use the address and the `Authorization: Bearer <token>` header from the panel.
 - **The live screen:** `get_screen`, `click`, `set_field`, `open_tab`, `scroll`, `screenshot`, `drop_files` — it works the same window you see.
 - **Every app action** as its own tool (`project_get`, `brand_create`, `settings_get`, `footage_scan`…). A new feature cannot ship without one: `tests/agentParity.test.ts` fails if an app action is missing from `src/main/agent/catalog.ts`.
 
+## When something goes wrong or waits for an answer
+
+- **`read_logs`** shows messages, errors and logs as short text: `app` (the app's own output, plus errors and warnings from the screen), `recording` (a Record-an-app run: status, error, notes, every rehearsal step and what happened to it), `project` (a video made with Create), `footage` and `market`. API keys, tokens and passwords are hidden, and the answer is cut to about 30 KB.
+- **`wait_for_attention`** waits until something needs an answer — a recording step that is paused ("This step needs you"), a question from the recording, editing or marketing agent, or a hand-off — and returns the pause id, what failed, the seconds left, and the exact tools that answer it (`apprec_rehearsal_say` with clearer words, `apprec_rehearsal_point`, `apprec_rehearsal_answer` "skip", or `apprec_rehearsal_edit` + `apprec_reopen`).
+- **More time for assistants:** while an assistant has used the app in the last five minutes, a paused step waits **3 minutes** instead of 90 seconds, and the countdown on screen shows the real time left. If nobody answers, the step is skipped and the recording carries on.
+
 ## What stays with you
 
 - Signing in or up, passwords, licence keys, API keys, payments and plan changes, removing devices, and the AI-agent settings themselves. These are never offered to an assistant, and their buttons on screen refuse its clicks.

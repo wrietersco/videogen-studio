@@ -14,7 +14,39 @@ let waiters: Array<() => void> = []
 /** latest generation job list (gen:jobs) */
 let genJobs: Array<{ id: string; projectId: string | null }> = []
 
+/** things that wait for an answer (decisions, hand-offs), kept until the job moves on */
+export interface OpenQuestion {
+  key: string
+  type: 'decision' | 'handoff'
+  channel: string
+  /** run / project / business the question belongs to */
+  ref: string
+  at: number
+  payload: Record<string, unknown>
+}
+const open = new Map<string, OpenQuestion>()
+export const openQuestions = (): OpenQuestion[] => [...open.values()]
+
+function trackQuestions(channel: string, payload: unknown): void {
+  if (!['apprec:event', 'footage:event', 'market:event'].includes(channel) || !payload || typeof payload !== 'object') return
+  const p = payload as Record<string, unknown>
+  const ref = String(p.runId ?? p.projectId ?? p.businessId ?? '')
+  if (!ref) return
+  const kind = p.kind
+  if (kind === 'pari-decide' && p.auto !== true) {
+    open.set(`decide:${channel}:${ref}`, { key: `decide:${channel}:${ref}`, type: 'decision', channel, ref, at: Date.now(), payload: p })
+    return
+  }
+  if (kind === 'handoff') {
+    open.set(`handoff:${ref}`, { key: `handoff:${ref}`, type: 'handoff', channel, ref, at: Date.now(), payload: p })
+    return
+  }
+  // anything else from the same job means it moved on (an answer was given, or it ended)
+  for (const k of [...open.keys()]) if (k.endsWith(`:${ref}`) && (kind !== 'log' || p.runId === undefined)) open.delete(k)
+}
+
 export function recordEvent(channel: string, payload: unknown): void {
+  trackQuestions(channel, payload)
   if (channel === 'gen:jobs' && Array.isArray(payload)) genJobs = payload as typeof genJobs
   let safe: unknown = payload
   try {
@@ -93,6 +125,17 @@ function describeProgress(evs: AgentEvent[], done: boolean): string {
   const where = [p.stage ?? p.kind ?? p.job, p.status, typeof p.pct === 'number' ? `${Math.round(p.pct)}%` : '', p.message ?? p.phase ?? ''].filter((x) => x !== '' && x != null).join(' ')
   const ago = Math.round((Date.now() - last.at) / 1000)
   return done ? `finished (last: ${where})` : `still working — last news ${ago}s ago: ${where}. Long videos take several minutes; keep calling wait_for_job.`
+}
+
+/** resolves at the next event, or after `ms` */
+export function recordWaiter(ms: number): Promise<void> {
+  return new Promise((res) => {
+    const t = setTimeout(res, ms)
+    waiters.push(() => {
+      clearTimeout(t)
+      res()
+    })
+  })
 }
 
 export const activeGenJobs = (): typeof genJobs => genJobs

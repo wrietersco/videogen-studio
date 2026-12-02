@@ -63,6 +63,8 @@ export const REHEARSAL_ANSWERS: readonly RehearsalAnswer[] = ['point', 'doit', '
 
 /** how long a pause waits for the person before the step is skipped */
 export const REHEARSAL_TIMEOUT_MS = 90_000
+/** the same wait while an AI agent is using the app: an assistant needs time to look at the logs and think */
+export const REHEARSAL_AGENT_TIMEOUT_MS = 180_000
 /** the longest hint, or new wording for a step, that is taken */
 export const MAX_SAID = 600
 

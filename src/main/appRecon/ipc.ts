@@ -19,8 +19,9 @@ import { readPreviousRecording, readRecordingRecord } from './recordingRecord'
 import { describeVideo, platformOf } from './description'
 import { ReviseCancelled, editIsEmpty, interpretRevision, needsRerecord, reviseRecording, revisionOf } from './revise'
 import { readStyle, youtubeReadiness } from './style'
-import { MAX_SAID, REHEARSAL_ANSWERS, type RehearsalAnswer, type RehearsalBoard, type RehearsalPause } from '../../shared/rehearsal'
+import { MAX_SAID, REHEARSAL_AGENT_TIMEOUT_MS, REHEARSAL_ANSWERS, REHEARSAL_TIMEOUT_MS, type RehearsalAnswer, type RehearsalBoard, type RehearsalPause } from '../../shared/rehearsal'
 import { Pauser } from './rehearsal/pauser'
+import { agentRecentlyActive, onAgentActive } from '../agent/activity'
 import { makeVideo, REHEARSAL_DIR } from './rehearsal/make'
 import { leftOutOf, PATH_FILE, readSavedPath } from './rehearsal/savedPath'
 import { RunCancelled, runAppRecording, type MediaTools, type RunHooks, type RunInput, type RunOutput } from './run'
@@ -97,6 +98,9 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
       /* no notifications here */
     }
   }
+
+  // an AI agent that shows up while a step is paused gets the longer wait at once
+  onAgentActive(() => current?.rehearsal?.pauser.extend())
 
   ipcMain.handle('apprec:state', () => ({
     apps: d.store.list(),
@@ -369,7 +373,7 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
     }
     const abort = new AbortController()
     const control = { takeover: false }
-    const pauser = new Pauser({ signal: abort.signal })
+    const pauser = new Pauser({ signal: abort.signal, timeoutMs: () => (agentRecentlyActive() ? REHEARSAL_AGENT_TIMEOUT_MS : REHEARSAL_TIMEOUT_MS) })
     // reused steps are not rehearsed: the recording checks and repairs them itself
     current = { runId: rec.id, appId: id, abort, control, ...(reuse ? {} : { rehearsal: { pauser, board: null, pause: null, phase: 'check' as const, watch } }) }
     d.setBusy(true)
