@@ -5,6 +5,7 @@ import { startMcpHttp, type RunningMcp } from './server'
 import { buildTools } from './tools'
 import { AGENT_INSTRUCTIONS } from './guide'
 import { addSecret } from './logs'
+import { codexConfigPath, codexEntry, hasServer } from './codexConfig'
 import type { AgentContext } from './types'
 
 export const DEFAULT_AGENT_PORT = 47821
@@ -24,6 +25,11 @@ export interface AgentControlState extends AgentControlConfig {
   relayScript: string
   relayCommand: string
   tokenFile: string
+  /** ready-to-paste [mcp_servers.videogen-studio] block for ~/.codex/config.toml (ChatGPT desktop app + Codex); holds no secret, the relay reads the token file */
+  codexToml: string
+  codexConfigPath: string
+  /** is our entry already in that file */
+  codexInstalled: boolean
 }
 
 export interface AgentControlDeps {
@@ -58,6 +64,23 @@ export function createAgentControl(deps: AgentControlDeps) {
     return token
   }
 
+  const codexToml = (port: number): string =>
+    codexEntry({
+      command: deps.relay.command,
+      relayScript: deps.relay.script,
+      url: `http://127.0.0.1:${port}/mcp`,
+      tokenFile,
+      appExe: /\.exe$/i.test(deps.relay.command) ? deps.relay.command : undefined
+    })
+  const codexInstalled = (): boolean => {
+    try {
+      const f = codexConfigPath()
+      return existsSync(f) && hasServer(readFileSync(f, 'utf8'))
+    } catch {
+      return false
+    }
+  }
+
   const state = (): AgentControlState => {
     const c = deps.config()
     return {
@@ -68,7 +91,10 @@ export function createAgentControl(deps: AgentControlDeps) {
       error,
       relayScript: deps.relay.script,
       relayCommand: deps.relay.command,
-      tokenFile
+      tokenFile,
+      codexToml: codexToml(c.port),
+      codexConfigPath: codexConfigPath(),
+      codexInstalled: codexInstalled()
     }
   }
 
@@ -111,6 +137,7 @@ export function createAgentControl(deps: AgentControlDeps) {
       deps.save({ port: p })
       return apply()
     },
+    codexEntry: () => codexToml(deps.config().port),
     /** a new token: the old one stops working at once */
     regenerateToken(): AgentControlState {
       token = readOrCreateToken(tokenFile, true)

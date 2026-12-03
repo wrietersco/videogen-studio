@@ -59,6 +59,7 @@ import { setClipCap } from './director/director'
 import { installRegistry } from './agent/registry'
 import { recordEvent } from './agent/events'
 import { createAgentControl, DEFAULT_AGENT_PORT } from './agent/control'
+import { installIntoCodexConfig, removeFromCodexConfig } from './agent/codexConfig'
 import { registerAgentActivityIpc, setAgentStopHandler } from './agent/activity'
 import { captureMainConsole, rendererConsoleListener } from './agent/logs'
 
@@ -944,6 +945,8 @@ function startAgentControl(): void {
   ipcMain.handle('agent:setEnabled', (_e, enabled: unknown) => control.setEnabled(enabled === true))
   ipcMain.handle('agent:setPort', (_e, port: unknown) => control.setPort(Number(port ?? DEFAULT_AGENT_PORT)))
   ipcMain.handle('agent:regenerateToken', () => control.regenerateToken())
+  ipcMain.handle('agent:codexInstall', () => ({ ...installIntoCodexConfig(control.codexEntry()), state: control.state() }))
+  ipcMain.handle('agent:codexRemove', () => ({ ...removeFromCodexConfig(), state: control.state() }))
   registerAgentActivityIpc()
   // the banner's Stop button: cut every agent off and switch agent control off (saved)
   setAgentStopHandler(async () => {

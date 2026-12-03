@@ -46,7 +46,7 @@ describe('agent parity', () => {
   })
 
   it('the catalog has no unknown channels, duplicates or half-filled entries', () => {
-    const real = new Set([...appChannels(), 'agent:state', 'agent:setEnabled', 'agent:setPort', 'agent:regenerateToken', 'agent:stop'])
+    const real = new Set([...appChannels(), 'agent:state', 'agent:setEnabled', 'agent:setPort', 'agent:regenerateToken', 'agent:stop', 'agent:codexInstall', 'agent:codexRemove'])
     const stale = CHANNELS.map((c) => c.channel).filter((c) => !real.has(c))
     expect(stale, 'catalog entries for channels that no longer exist').toEqual([])
     expect(validateCatalog()).toEqual([])

@@ -290,6 +290,8 @@ const api = {
     setEnabled: (enabled: boolean) => ipcRenderer.invoke('agent:setEnabled', enabled),
     setPort: (port: number) => ipcRenderer.invoke('agent:setPort', port),
     regenerateToken: () => ipcRenderer.invoke('agent:regenerateToken'),
+    codexInstall: () => ipcRenderer.invoke('agent:codexInstall'),
+    codexRemove: () => ipcRenderer.invoke('agent:codexRemove'),
     onChange: (cb: (state: unknown) => void) => {
       const listener = (_e: unknown, payload: unknown) => cb(payload)
       ipcRenderer.on('agent:changed', listener)

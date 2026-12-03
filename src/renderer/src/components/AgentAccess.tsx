@@ -7,11 +7,12 @@ import { Chip } from './ui'
  * and ready-to-paste setup for the common assistants.
  */
 
-type Client = 'claude-code' | 'claude-desktop' | 'cursor' | 'other'
+type Client = 'claude-code' | 'claude-desktop' | 'chatgpt-codex' | 'cursor' | 'other'
 
 const CLIENTS: Array<{ id: Client; label: string; where: string }> = [
   { id: 'claude-code', label: 'Claude Code', where: 'Paste this line into a terminal (PowerShell), then restart Claude Code.' },
   { id: 'claude-desktop', label: 'Claude Desktop', where: 'Open Claude Desktop → Settings → Developer → Edit config, and add this inside the file. Restart Claude Desktop.' },
+  { id: 'chatgpt-codex', label: 'ChatGPT desktop / Codex', where: 'The ChatGPT desktop app and Codex read ~/.codex/config.toml (C:\Users\<you>\.codex\config.toml). Press "Add to ChatGPT / Codex" below, or paste this block at the end of that file. Then restart the app. It starts VideoGen Studio by itself if it is closed, and reads the token from its file, so there is no secret in this block.' },
   { id: 'cursor', label: 'Cursor', where: 'Add this to .cursor/mcp.json in your home folder (or Cursor → Settings → MCP).' },
   { id: 'other', label: 'Any other AI', where: 'Use these details in any assistant that supports MCP over HTTP.' }
 ]
@@ -24,6 +25,7 @@ function snippet(client: Client, s: AgentAccessState, reveal: boolean): string {
     if (/\.exe$/i.test(s.relayCommand)) env.VIDEOGEN_APP_EXE = s.relayCommand
     return JSON.stringify({ mcpServers: { 'videogen-studio': { command: s.relayCommand, args: [s.relayScript], env } } }, null, 2)
   }
+  if (client === 'chatgpt-codex') return s.codexToml
   if (client === 'cursor') return JSON.stringify({ mcpServers: { 'videogen-studio': { url: s.url, headers: { Authorization: header } } } }, null, 2)
   return JSON.stringify({ name: 'videogen-studio', transport: 'streamable-http', url: s.url, headers: { Authorization: header } }, null, 2)
 }
@@ -55,6 +57,7 @@ export default function AgentAccess() {
   const [confirmNew, setConfirmNew] = useState(false)
   const [port, setPort] = useState('')
   const [busy, setBusy] = useState(false)
+  const [codexMsg, setCodexMsg] = useState('')
 
   const load = async () => {
     const next = await api.agent.state()
@@ -154,9 +157,40 @@ export default function AgentAccess() {
             </div>
             <div className="mt-2 text-[12px] text-ink/60">{CLIENTS.find((c) => c.id === client)?.where}</div>
             <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-2xl bg-ink/5 p-3 text-[11px]">{code}</pre>
-            <div className="mt-2">
+            <div className="mt-2 flex flex-wrap items-center gap-2">
               <CopyButton text={realCode} label="Copy these lines" />
+              {client === 'chatgpt-codex' && (
+                <>
+                  <button
+                    className="btn-primary"
+                    onClick={async () => {
+                      const r = await api.agent.codexInstall()
+                      setS(r.state)
+                      setCodexMsg(r.message)
+                    }}
+                  >
+                    {s.codexInstalled ? 'Update in ChatGPT / Codex config' : 'Add to ChatGPT / Codex'}
+                  </button>
+                  {s.codexInstalled && (
+                    <button
+                      className="btn-ghost"
+                      onClick={async () => {
+                        const r = await api.agent.codexRemove()
+                        setS(r.state)
+                        setCodexMsg(r.message)
+                      }}
+                    >
+                      Remove it
+                    </button>
+                  )}
+                </>
+              )}
             </div>
+            {client === 'chatgpt-codex' && (
+              <div className="mt-2 text-[11px] text-ink/60">
+                {codexMsg || (s.codexInstalled ? `Already in ${s.codexConfigPath}.` : `Adds a block to ${s.codexConfigPath}; your other entries are kept and a backup of the file is saved next to it.`)}
+              </div>
+            )}
             <div className="mt-2 text-[11px] text-ink/50">
               Only programs on this computer can connect, and only with the token. Keep the token private. VideoGen Studio must be open for an assistant to use it.
             </div>

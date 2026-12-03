@@ -16,6 +16,13 @@ Paste the line from the panel into PowerShell: `claude mcp add --transport http 
 ### Claude Desktop
 Claude Desktop only talks to programs it starts itself, so it uses a small relay (`resources/agent/mcp-stdio.mjs`) that the panel's JSON points at. The relay reads your token itself and starts VideoGen Studio if it is not open. "AI agents" must still be switched on in Settings.
 
+### ChatGPT desktop app / Codex
+The ChatGPT desktop app's Codex side and the Codex CLI read the same file, `C:\Users\<you>\.codex\config.toml` (OpenAI's Codex docs, "MCP"; the app's Settings → MCP servers screen only takes a name and a command or URL, so environment variables are set in the file). In Settings → AI agents choose **ChatGPT desktop / Codex** and press **Add to ChatGPT / Codex**. It adds a `[mcp_servers.videogen-studio]` block (plus a `.env` table) at the end of the file, replaces an older copy of itself, leaves every other line alone, and saves a backup (`config.toml.videogen-backup-<time>`) first. **Remove it** takes the block out again. Restart the app or Codex afterwards.
+
+The block runs the same relay as Claude Desktop (stdio), so it holds no secret: the relay reads the token from the app's `agent-token` file and starts VideoGen Studio when it is closed (`startup_timeout_sec = 120`). A direct HTTP entry also works: `url = "http://127.0.0.1:47821/mcp"` with `http_headers = { Authorization = "Bearer <token>" }` (or `bearer_token_env_var`); the token then lives in the file, and a new token means editing it.
+
+Notes: ChatGPT on the web and the phone apps cannot reach a program on your computer (they need a public HTTPS address), so only the desktop app and Codex are supported. Codex asks before using a tool unless `default_tools_approval_mode = "approve"` is set for the server. Codex shortens tool schemas over about 5000 bytes; VideoGen's tools use plain typed schemas, and values the app takes as free-form objects are declared `object` (a JSON text sent instead is read as the object).
+
 ### Cursor / others
 Use the address and the `Authorization: Bearer <token>` header from the panel.
 

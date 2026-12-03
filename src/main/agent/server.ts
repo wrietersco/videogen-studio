@@ -5,6 +5,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { sanitize } from './tools'
+import { freeFormKeys, normalizeSchema, readJsonTexts } from './schema'
 import { markAgentActive } from './activity'
 import { isImageResult } from './uiTools'
 import type { AgentContext, AgentTool } from './types'
@@ -68,20 +69,25 @@ function readBody(req: IncomingMessage): Promise<unknown> {
 
 const text = (t: string, isError = false) => ({ content: [{ type: 'text' as const, text: t }], ...(isError ? { isError: true } : {}) })
 
+/** what tools/list answers: name, description, JSON schema of the input */
+export function listToolDefs(tools: AgentTool[]): Array<{ name: string; description: string; inputSchema: { type: 'object'; [k: string]: unknown } }> {
+  return tools.map((t) => ({
+    name: t.name,
+    description: t.description,
+    inputSchema: normalizeSchema(z.toJSONSchema(t.input, { io: 'input', unrepresentable: 'any' }) as { type: 'object'; [k: string]: unknown })
+  }))
+}
+
 function mcpFor(opts: McpHttpOptions): Server {
   const server = new Server({ name: 'videogen-studio', version: opts.version ?? '0.0.0' }, { capabilities: { tools: {} }, ...(opts.instructions ? { instructions: opts.instructions } : {}) })
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: opts.tools().map((t) => ({
-      name: t.name,
-      description: t.description,
-      inputSchema: z.toJSONSchema(t.input, { io: 'input', unrepresentable: 'any' }) as { type: 'object'; [k: string]: unknown }
-    }))
-  }))
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listToolDefs(opts.tools()) }))
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     markAgentActive(opts.ctx.window())
     const tool = opts.tools().find((t) => t.name === req.params.name)
     if (!tool || tool.safety === 'human_only') return text(`There is no tool called "${req.params.name}". Use tools/list to see what is available.`, true)
-    const parsed = tool.input.safeParse(req.params.arguments ?? {})
+    const rawArgs = (req.params.arguments ?? {}) as Record<string, unknown>
+    const free = freeFormKeys(z.toJSONSchema(tool.input, { io: 'input', unrepresentable: 'any' }) as Record<string, unknown>)
+    const parsed = tool.input.safeParse(free.length ? readJsonTexts(rawArgs, free) : rawArgs)
     if (!parsed.success) return text(`Invalid arguments for ${tool.name}: ${parsed.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ')}`, true)
     try {
       const raw = await tool.run(parsed.data, opts.ctx)

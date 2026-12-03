@@ -103,6 +103,8 @@ export const CHANNELS: ChannelSpec[] = [
   human('agent:state', 'agent_state', 'Managing AI-agent access is done by the person in Settings.'),
   human('agent:setEnabled', 'agent_set_enabled', 'Turning AI-agent access on or off is done by the person.'),
   human('agent:setPort', 'agent_set_port', 'The AI-agent address is changed by the person.'),
+  human('agent:codexInstall', 'agent_codex_install', 'Writing the ChatGPT desktop / Codex config file is done by the person in Settings.'),
+  human('agent:codexRemove', 'agent_codex_remove', 'Removing the ChatGPT desktop / Codex entry is done by the person in Settings.'),
   human('agent:stop', 'agent_stop', 'The Stop button in the banner is for the person.'),
   human('agent:regenerateToken', 'agent_regenerate_token', 'The AI-agent token is changed by the person.'),
 
@@ -296,7 +298,7 @@ export const CHANNELS: ChannelSpec[] = [
   confirm('market:remove', 'market_remove', 'Delete a business and its ideas.', { id: id('business') }, (a) => `An AI agent wants to delete the business "${String(a.id)}".`),
 
   // ---------------------------------------------------------------- feedback
-  spec('feedback:save', 'feedback_save', "Save the person's rating of a video: mode (create|record|market|footage), videoId, rating, reasons [..], comment.", { mode: str(), videoId: str(), rating: any('rating'), reasons: any('array of reasons'), comment: any('free text') }),
+  spec('feedback:save', 'feedback_save', "Save the person's rating of a video: mode (create|record|market|footage), videoId, rating, reasons [..], comment.", { mode: str(), videoId: str(), rating: z.union([z.number(), z.string()]).describe('rating (a number, or up/down)'), reasons: opt(z.array(z.string())).describe('reasons'), comment: opt(z.string()).describe('free text') }),
   spec('feedback:get', 'feedback_get', 'The saved rating of a video.', { videoId: str() })
 ]
 

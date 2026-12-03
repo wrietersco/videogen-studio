@@ -433,6 +433,8 @@ declare global {
         setEnabled: (enabled: boolean) => Promise<AgentAccessState>
         setPort: (port: number) => Promise<AgentAccessState>
         regenerateToken: () => Promise<AgentAccessState>
+        codexInstall: () => Promise<CodexInstallOutcome>
+        codexRemove: () => Promise<CodexInstallOutcome>
         onChange: (cb: (state: AgentAccessState) => void) => () => void
       }
       stock: {
@@ -454,6 +456,18 @@ export interface AgentAccessState {
   relayScript: string
   relayCommand: string
   tokenFile: string
+  codexToml: string
+  codexConfigPath: string
+  codexInstalled: boolean
+}
+
+export interface CodexInstallOutcome {
+  ok: boolean
+  path: string
+  backup: string
+  replaced: boolean
+  message: string
+  state: AgentAccessState
 }
 
 const rawApi = window.api
