@@ -50,6 +50,10 @@ export interface RehearsalDeps extends RehearsalHooks {
   rewind?: Rewind
   /** "Open in rehearsal": an earlier check of these steps is repeated up to one of them, which waits for the person */
   resume?: Resume
+  /** looks at the page after a step that says what it must leave there: null = as expected, else what was wrong */
+  expect?: (e: { text?: string; url?: string }) => Promise<string | null>
+  /** requests a "look only" check stopped, in words ('' = none): added to a problem's message so the cause is not a mystery */
+  blockedNote?: () => string
 }
 
 /** an earlier check to start from */
@@ -309,7 +313,7 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
     const giveUp = async (timedOut: boolean): Promise<Settled> => {
       // nobody is there: the rest of this step is not asked about
       if (timedOut) nobodyFor = stepId
-      const unanswered = timedOut ? ` Nobody answered within ${Math.round(pauser.timeoutMs / 1000)} seconds.` : ''
+      const unanswered = timedOut ? (pauser.problemMs === 0 ? ' It was left out at once (onUnmatched: skip).' : ` Nobody answered within ${Math.round(pauser.timeoutMs / 1000)} seconds.`) : ''
       if (verdict.status === 'unsure') {
         report(`Step ${numberOf(item)} ("${item.said.slice(0, 80)}"): not sure it worked (${verdict.why}), and it was left as it is.${unanswered}`)
         return leave({ how: 'keep', ...(tried ? { fixed: tried, picks: triedOn } : {}) })
@@ -328,13 +332,14 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
           ? `${second ? 'Now click, in the browser window, the place to drop it.' : atom?.action === 'drag' ? 'Click, in the browser window, the thing to drag.' : 'In the browser window, click the thing this step means. I will do the step on it.'} If a pop-up is in the way, press “I’ll do it”, close it, then press Point.`
           : mode === 'doing'
             ? 'Do this step yourself in the browser window, then press Continue.'
-            : verdict.status === 'unsure' ? `I am not sure this worked: ${clean(verdict.why)}.` : `I could not do this: ${clean(verdict.why)}.`
+            : (verdict.status === 'unsure' ? `I am not sure this worked: ${clean(verdict.why)}.` : `I could not do this: ${clean(verdict.why)}.`) + (deps.blockedNote?.() ? ` ${deps.blockedNote()}` : '')
       const pause: RehearsalPause = { id, kind: 'problem', mode, stepId, partId, status: verdict.status === 'unsure' ? 'unsure' : 'failed', message, deadline: 0 }
       await live.banner(mode === 'pointing' ? (second ? 'Click where to drop it' : 'Click the thing you meant') : mode === 'doing' ? 'Do the step yourself, then press Continue in VideoGen Studio' : 'Paused: choose what to do in VideoGen Studio')
       if (mode === 'asking') await live.front()
       const accept: RehearsalAnswer[] = mode === 'asking' ? ['point', 'doit', 'skip'] : mode === 'pointing' ? ['doit', 'skip'] : ['continue', 'point', 'skip']
       const got: Waited<Picked> = await pauser.wait<Picked>({
         id,
+        problem: true,
         accept,
         says: mode === 'asking' && !!deps.locate,
         editable: !!deps.rewind,
@@ -636,6 +641,15 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
 
   let pointFirst: string | null = null
 
+  /** what a step said it must leave on the page (expectText / expectUrl), looked at once it is done */
+  const checkExpect = async (item: ScriptItem, step: RehearsalStep, status: ItemResult['status']): Promise<void> => {
+    if (!deps.expect || (!item.expectText && !item.expectUrl) || status === 'not-done') return
+    const why = await deps.expect({ text: item.expectText, url: item.expectUrl }).catch(() => null)
+    board = { ...board, steps: board.steps.map((s) => (s.id === step.id ? { ...s, expect: why ? { ok: false, why: clean(why) } : { ok: true } } : s)) }
+    if (why) report(`Step ${numberOf(item)} ("${item.said.slice(0, 80)}") was done, but the page is not as it should be: ${why}.`)
+    show()
+  }
+
   const doItem = async (i: number): Promise<void> => {
     const item = items[i]
     const step = board.steps[i]
@@ -653,6 +667,7 @@ export async function rehearseScript(inp: RehearseInput, deps: RehearsalDeps): P
     const r = await doActions(item.atoms.length || item.unread.length ? item : { ...item, unread: [item.said] }, step)
     results.push({ ...r, item })
     for (const s of r.skipped) skippedAll.push({ ...s, n: numberOf(item), said: item.said })
+    await checkExpect(item, step, r.status)
   }
 
   /**

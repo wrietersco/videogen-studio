@@ -109,6 +109,8 @@ export const Guardrails = z.object({
   noSettings: z.boolean().optional(),
   /** blur the contents of tables, lists and cards. Opt-in. */
   privacyMode: z.boolean().optional(),
+  /** URL substrings or paths that may be sent with POST (and other writes) even in read-only mode */
+  allowPost: z.array(z.string()).optional(),
   /** a control whose label matches any of these is never clicked */
   blockedWords: z.array(z.string()),
   /** the user's own words that cannot be enforced mechanically — shown back to them, passed to the planner */

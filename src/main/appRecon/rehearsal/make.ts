@@ -21,6 +21,8 @@ export interface MakeOptions {
   view: RehearsalHooks
   /** the steps have been checked and the recording begins (its step list starts afresh) */
   onRecording: () => void
+  /** looks at the checked steps before anything is recorded; throwing stops the run there (a strict run with a step that did not work) */
+  afterCheck?: (checked: RunOutput) => void
 }
 
 /** the folder, inside the video's own, where the rehearsal keeps its plan */
@@ -92,6 +94,7 @@ export async function makeVideo(input: RunInput, hooks: RunHooks, o: MakeOptions
       throw err
     }
     if (input.signal?.aborted) throw new RunCancelled()
+    o.afterCheck?.(checked)
 
     // ------------------------------------------------------------ record by repeating what worked, then produce
     o.onRecording()
@@ -126,6 +129,7 @@ export async function makeVideo(input: RunInput, hooks: RunHooks, o: MakeOptions
       // (without the notes about this particular check and recording)
       keep: { ...kept, notes: checked.plan.notes },
       rehearsal: checked.rehearsal,
+      ...(checked.blocked?.length || out.blocked?.length ? { blocked: [...(checked.blocked ?? []), ...(out.blocked ?? []).filter((b) => !(checked.blocked ?? []).some((c) => c.method === b.method && c.url === b.url))] } : {}),
       mediaNotes: [...skips, ...(out.mediaNotes ?? [])],
       ...(out.partial ?? checked.partial ? { partial: out.partial ?? checked.partial } : {})
     }

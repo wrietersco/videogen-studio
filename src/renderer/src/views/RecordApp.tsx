@@ -23,7 +23,7 @@ import { ReviseBox, RevisionSummary } from './MarketPanels'
 import { RehearsalPanel } from './RehearsalPanel'
 import { nextView, resumedView, startView, type RehearsalView } from '@shared/rehearsalView'
 import type { RehearsalBoard } from '@shared/rehearsal'
-import { brandSourceOf, cleanTags, DEFAULT_CHECKS, DEPTH_LABELS, MAX_EXTRA_URLS, type AppChecks, type BrandSource, type Depth, type VoiceMode } from '@shared/appRecording'
+import { brandSourceOf, cleanTags, DEFAULT_CHECKS, DEPTH_LABELS, MAX_EXTRA_URLS, type AppChecks, type AppStep, type BrandSource, type BrowserMode, type Depth, type UnmatchedMode, type VoiceMode } from '@shared/appRecording'
 
 /**
  * Record an app — one page: tell it where the app is and what the video should
@@ -73,17 +73,25 @@ interface Form {
   voiceNotes: string
   /** the flow is a draft made by a product-map import and not edited since */
   draft: boolean
+  /** set by an agent or an import, kept as they are (the screen shows how many steps there are, it does not edit them) */
+  steps: AppStep[]
+  narration: string
+  voiceDirection: string
+  browser: BrowserMode
+  onUnmatched: UnmatchedMode | ''
+  strict: boolean
 }
 
 const blank = (): Form => ({
   name: '', url: '', urls: [], context: '', document: null, signIn: 'saved', username: '', password: '', hasPassword: false, guardrailText: '', checks: { ...DEFAULT_CHECKS }, depth: 'standard',
-  revealUsername: false, mode: 'walkthrough', feature: '', tagline: 'Simple. Fast. Safe.', closing: 'Try it today', cta: 'Available now', targetSec: 44, platform: 'youtube', useAi: true, aiMedia: false, aiMusic: false, reviewFirst: false, agentMode: 'ask', brandId: '', brandSource: 'none', styleImages: [], styleVideo: '', styleLinks: [], styleNotes: '', area: '', tags: '', voiceMode: 'project', voiceNotes: '', draft: false
+  revealUsername: false, mode: 'walkthrough', feature: '', tagline: 'Simple. Fast. Safe.', closing: 'Try it today', cta: 'Available now', targetSec: 44, platform: 'youtube', useAi: true, aiMedia: false, aiMusic: false, reviewFirst: false, agentMode: 'ask', brandId: '', brandSource: 'none', styleImages: [], styleVideo: '', styleLinks: [], styleNotes: '', area: '', tags: '', voiceMode: 'project', voiceNotes: '', draft: false, steps: [], narration: '', voiceDirection: '', browser: 'hidden', onUnmatched: '', strict: false
 })
 
 const fromApp = (a: SavedApp): Form => ({
   id: a.id, name: a.name, url: a.url, urls: a.urls ?? [], context: a.context, document: a.document ?? null, signIn: a.signIn, username: a.username ?? '', password: '', hasPassword: a.hasPassword, guardrailText: a.guardrailText,
   checks: a.checks, depth: a.depth, revealUsername: a.revealUsername, mode: a.mode, feature: a.launch?.feature ?? '', tagline: a.launch?.tagline ?? 'Simple. Fast. Safe.', closing: a.launch?.closing ?? 'Try it today',
-  cta: a.launch?.cta ?? 'Available now', targetSec: a.targetSec, platform: a.platform ?? 'youtube', useAi: a.useAi, aiMedia: a.aiMedia === true, aiMusic: a.aiMusic === true, reviewFirst: a.reviewFirst, agentMode: a.agentMode === 'autopilot' ? 'autopilot' : 'ask', brandId: a.brandId ?? '', brandSource: brandSourceOf(a.brandSource, !!a.brandId), styleImages: a.styleImages ?? [], styleVideo: a.styleVideo ?? '', styleLinks: a.styleLinks ?? [], styleNotes: a.styleNotes ?? '', area: a.area ?? '', tags: (a.tags ?? []).join(', '), voiceMode: a.voiceMode ?? 'project', voiceNotes: a.voiceNotes ?? '', draft: a.draft === true
+  cta: a.launch?.cta ?? 'Available now', targetSec: a.targetSec, platform: a.platform ?? 'youtube', useAi: a.useAi, aiMedia: a.aiMedia === true, aiMusic: a.aiMusic === true, reviewFirst: a.reviewFirst, agentMode: a.agentMode === 'autopilot' ? 'autopilot' : 'ask', brandId: a.brandId ?? '', brandSource: brandSourceOf(a.brandSource, !!a.brandId), styleImages: a.styleImages ?? [], styleVideo: a.styleVideo ?? '', styleLinks: a.styleLinks ?? [], styleNotes: a.styleNotes ?? '', area: a.area ?? '', tags: (a.tags ?? []).join(', '), voiceMode: a.voiceMode ?? 'project', voiceNotes: a.voiceNotes ?? '', draft: a.draft === true,
+  steps: a.steps ?? [], narration: a.narration ?? '', voiceDirection: a.voiceDirection ?? '', browser: a.browser ?? 'hidden', onUnmatched: a.onUnmatched ?? '', strict: a.strict === true
 })
 
 const toInput = (f: Form): AppInput => {
@@ -93,7 +101,9 @@ const toInput = (f: Form): AppInput => {
     id: f.id, name: f.name, url: f.url, ...(urls.length ? { urls } : {}), context: f.context, document: f.document, signIn: f.signIn, username: f.username || undefined, password: f.password || undefined, guardrailText: f.guardrailText,
     checks: f.checks, depth: f.depth, revealUsername: f.revealUsername, mode: f.mode,
     launch: f.mode === 'launch' ? { feature: f.feature, tagline: f.tagline, closing: f.closing, cta: f.cta } : undefined, targetSec: f.targetSec, platform: f.platform, useAi: f.useAi, aiMedia: f.aiMedia, aiMusic: f.aiMusic, reviewFirst: f.reviewFirst, agentMode: f.agentMode, brandId: f.brandSource === 'kit' ? f.brandId || undefined : undefined, brandSource: f.brandSource === 'kit' && !f.brandId ? 'none' : f.brandSource, styleImages: f.styleImages, styleVideo: f.styleVideo || undefined, styleLinks: f.styleLinks, styleNotes: f.styleNotes,
-    area: f.area.trim() || undefined, tags: cleanTags(f.tags.split(',')), voiceMode: f.voiceMode, voiceNotes: f.voiceNotes.trim() || undefined
+    area: f.area.trim() || undefined, tags: cleanTags(f.tags.split(',')), voiceMode: f.voiceMode, voiceNotes: f.voiceNotes.trim() || undefined,
+    ...(f.steps.length ? { steps: f.steps } : {}), ...(f.narration ? { narration: f.narration } : {}), ...(f.voiceDirection ? { voiceDirection: f.voiceDirection } : {}),
+    ...(f.browser === 'window' ? { browser: 'window' as const } : {}), ...(f.onUnmatched ? { onUnmatched: f.onUnmatched } : {}), ...(f.strict ? { strict: true } : {})
   }
 }
 
@@ -220,7 +230,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
   }
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }))
-  const setCheck = (k: keyof AppChecks, v: boolean) => setForm((f) => ({ ...f, checks: { ...f.checks, [k]: v } }))
+  const setCheck = (k: Exclude<keyof AppChecks, 'allowPost'>, v: boolean) => setForm((f) => ({ ...f, checks: { ...f.checks, [k]: v } }))
   const setExtraUrl = (i: number, v: string) => setForm((f) => ({ ...f, urls: f.urls.map((x, j) => (j === i ? v : x)) }))
   const removeExtraUrl = (i: number) => setForm((f) => ({ ...f, urls: f.urls.filter((_, j) => j !== i) }))
   const addExtraUrl = () => setForm((f) => (f.urls.length >= MAX_EXTRA_URLS ? f : { ...f, urls: [...f.urls, ''] }))
@@ -508,6 +518,13 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
               </div>
             )}
             {form.signIn === 'self' && <div className="mt-3 text-xs text-ink/60">A browser window opens and waits while you sign in, including any one-time code. We never see what you type.</div>}
+            <label className="mt-3 flex items-start gap-2 text-xs text-ink/70">
+              <input type="checkbox" className="mt-0.5" checked={form.browser === 'window'} onChange={(e) => set('browser', e.target.checked ? 'window' : 'hidden')} />
+              <span>
+                <span className="font-bold">Show the browser window</span> while recording. This is not a sign-in: it is for sites whose “checking your browser” page only clears in a visible browser.
+              </span>
+            </label>
+            {form.steps.length > 0 && <div className="mt-2 text-[11px] text-ink/50">This flow has a typed list of {form.steps.length} steps (made by an assistant). It is followed exactly; the text above is only background.</div>}
             <div className="mt-2 text-[11px] text-ink/45">Tip: a dedicated test account is safest, since the app really signs in twice (once to explore, once to record).</div>
           </Section>
 
@@ -651,7 +668,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
                 ['noSpend', 'Never spend money or send anything', 'Pay, buy, order, send and publish controls are never used.'],
                 ['noSettings', "Don't change settings or passwords", 'Settings, passwords and accounts stay as they are.'],
                 ['privacyMode', 'Hide personal data in tables and lists', 'Blurs table cells, fields, charts and emails or phone numbers on screen.']
-              ] as Array<[keyof AppChecks, string, string]>).map(([k, label, hint]) => (
+              ] as Array<[Exclude<keyof AppChecks, 'allowPost'>, string, string]>).map(([k, label, hint]) => (
                 <label key={k} className="flex items-start gap-2 rounded-xl border-2 border-ink/5 bg-white px-3 py-2 text-sm">
                   <input type="checkbox" className="mt-1" checked={form.checks[k]} onChange={(e) => setCheck(k, e.target.checked)} />
                   <span>

@@ -58,6 +58,10 @@ export interface ScriptItem {
   tried?: string[]
   /** what the free narrator says for it, in place of the person's own words */
   line?: string
+  /** text the page must show once the step is done (a typed step list's `expectText`) */
+  expectText?: string
+  /** a part of the address the page must be on once the step is done (`expectUrl`) */
+  expectUrl?: string
 }
 
 export interface StepScript {

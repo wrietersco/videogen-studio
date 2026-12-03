@@ -29,6 +29,8 @@ export interface RehearsalStep extends RehearsalPart {
   untried?: boolean
   /** the person may change this step now: the steps before it are repeated, and it and the ones after it are done again */
   editable?: boolean
+  /** what the step was asked to leave on the page (expectText / expectUrl), checked once it was done */
+  expect?: { ok: boolean; why?: string }
 }
 
 export interface RehearsalBoard {

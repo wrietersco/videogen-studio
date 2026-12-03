@@ -1105,7 +1105,10 @@ if (headlessFile) {
       }
     })
     appReconStore.markInterrupted()
+    // a run nothing has written to for 3 minutes is dead, whatever the app is doing now
+    setInterval(() => { try { appReconStore.sweepStale() } catch { /* next time */ } }, 60_000).unref()
     registerAppReconIpc({
+      roleMode: () => effective.roleMode,
       store: appReconStore,
       deliver,
       claimCopies,

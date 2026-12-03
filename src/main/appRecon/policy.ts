@@ -142,6 +142,7 @@ export interface Restrictions {
   noSpend: boolean
   noSettings: boolean
   privacyMode: boolean
+  allowPost?: string[]
 }
 
 export const NO_RESTRICTIONS: Restrictions = { stayOnSites: true, readOnly: false, noDelete: false, noSpend: false, noSettings: false, privacyMode: false }
@@ -153,7 +154,8 @@ export function restrictionsOf(g: Guardrails): Restrictions {
     noDelete: g.noDelete ?? false,
     noSpend: g.noSpend ?? false,
     noSettings: g.noSettings ?? false,
-    privacyMode: g.privacyMode ?? false
+    privacyMode: g.privacyMode ?? false,
+    ...(g.allowPost?.length ? { allowPost: g.allowPost } : {})
   }
 }
 
@@ -194,6 +196,8 @@ export class PolicyGate {
   private readonly readEndpoints = new Set<string>()
   private readonly blocked = new Map<string, number>()
   readonly restrictions: Restrictions
+  /** every request a restriction stopped (once each), for the run record */
+  readonly blockedRequests: Array<{ method: string; url: string; reason: string }> = []
   /** every decision, so a run can be audited afterwards */
   readonly audit: Array<{ at: number; kind: 'request' | 'click'; allow: boolean; what: string; reason: string }> = []
 
@@ -225,6 +229,26 @@ export class PolicyGate {
     }
   }
 
+  private noteBlocked(r: RequestInfo, why: string): void {
+    // a page resource of another host that was merely not allowed is noise; what matters is a restriction that stopped the app
+    const reason = /^read-only/.test(why) ? 'readOnly' : /host is not on the allowed list/.test(why) ? 'host' : why
+    const method = r.method.toUpperCase()
+    const url = r.url.slice(0, 300)
+    if (this.blockedRequests.length >= 200 || this.blockedRequests.some((b) => b.method === method && b.url === url)) return
+    this.blockedRequests.push({ method, url, reason })
+  }
+
+  /** a POST (or other write) the person allowed by name, even in read-only mode */
+  private postAllowed(url: string): boolean {
+    let path = ''
+    try {
+      path = new URL(url).pathname
+    } catch {
+      /* keep empty */
+    }
+    return (this.restrictions.allowPost ?? []).some((p) => p && (url.includes(p) || path === p || path.endsWith(p)))
+  }
+
   hostAllowed(url: string): boolean {
     let u: URL
     try {
@@ -247,6 +271,7 @@ export class PolicyGate {
   checkRequest(r: RequestInfo): Verdict {
     const v = this.decideRequest(r)
     this.audit.push({ at: this.now(), kind: 'request', allow: v.allow, what: `${r.method} ${r.url.slice(0, 120)}`, reason: v.reason })
+    if (!v.allow) this.noteBlocked(r, v.reason)
     return v
   }
 
@@ -277,6 +302,7 @@ export class PolicyGate {
 
     // read-only: a data-changing request is blocked unless it is really a read, or the declared sign-in
     if (this.now() <= this.loginUntil) return { allow: true, reason: 'sign-in or sign-out in progress' }
+    if (this.postAllowed(r.url)) return { allow: true, reason: 'allowed by checks.allowPost' }
     let path = ''
     try {
       path = new URL(r.url).pathname
@@ -365,6 +391,7 @@ export interface RestrictionChecks {
   noSpend?: boolean
   noSettings?: boolean
   privacyMode?: boolean
+  allowPost?: string[]
 }
 
 /**
@@ -415,7 +442,7 @@ export function interpretGuardrails(text: string, startUrl: string | string[], c
   if (r.privacyMode) enforced.push('Personal data in tables and lists is hidden.')
   if (blocked.length) enforced.push(`Never presses: ${blocked.join(', ')}.`)
   return {
-    guardrails: { allowedHosts: hosts, readOnly: r.readOnly, stayOnSites: r.stayOnSites, noDelete: r.noDelete, noSpend: r.noSpend, noSettings: r.noSettings, privacyMode: r.privacyMode, blockedWords: [...new Set(blocked)], advisory },
+    guardrails: { allowedHosts: hosts, readOnly: r.readOnly, stayOnSites: r.stayOnSites, noDelete: r.noDelete, noSpend: r.noSpend, noSettings: r.noSettings, privacyMode: r.privacyMode, ...(checks.allowPost?.length ? { allowPost: checks.allowPost } : {}), blockedWords: [...new Set(blocked)], advisory },
     enforced: [...new Set(enforced)],
     advisory
   }

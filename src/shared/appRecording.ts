@@ -34,7 +34,15 @@ export interface AppChecks {
   noSpend: boolean
   noSettings: boolean
   privacyMode: boolean
+  /** URL substrings or paths that may be sent with POST even while `readOnly` is on (a search or compare that uses POST) */
+  allowPost?: string[]
 }
+
+/** one step typed as a list item: the action, and what must be true afterwards */
+export type AppStep = string | { do: string; expectText?: string; expectUrl?: string }
+export type BrowserMode = 'hidden' | 'window'
+export type UnmatchedMode = 'pause' | 'skip' | 'fail'
+export const STEP_LIMITS = { steps: 60, text: 600, allowPost: 20 } as const
 
 export const DEFAULT_CHECKS: AppChecks = { stayOnSites: true, readOnly: false, noDelete: false, noSpend: false, noSettings: false, privacyMode: false }
 
@@ -52,8 +60,20 @@ export interface AppInput {
   url: string
   /** more addresses of the same app; `url` is where the video starts */
   urls?: string[]
-  /** what the video should show */
+  /** what the video should show (background and goal text when `steps` is given) */
   context: string
+  /** page actions only, one per item, never split on commas or "or". When present it is the step list and `context` is not parsed into steps. */
+  steps?: AppStep[]
+  /** the hook and the facts to say: goes to the script writer only, never to the step executor */
+  narration?: string
+  /** how the narrator should sound: goes to the voice stage */
+  voiceDirection?: string
+  /** 'hidden' (default) or 'window'. A window is also used for a site whose "checking your browser" page only clears in one. */
+  browser?: BrowserMode
+  /** a step that cannot be done: 'pause' asks (default), 'skip' leaves it out at once, 'fail' fails the run naming the step */
+  onUnmatched?: UnmatchedMode
+  /** any step that is not done and verified fails the run */
+  strict?: boolean
   /** an attached document, read as text; treated as information, never as instructions */
   document?: { name: string; text: string } | null
   signIn: SignInMode
@@ -150,7 +170,33 @@ export interface LeftOut {
   when: 'check' | 'filming'
 }
 
+/** how one asked-for step went (run.json `steps`) */
+export interface StepResult {
+  n: number
+  asked: string
+  did: string
+  result: 'ok' | 'unverified' | 'skipped' | 'failed'
+  evidence?: string
+}
+
+/** a request the guardrails stopped (run.json `blocked`) */
+export interface BlockedRequest {
+  method: string
+  url: string
+  reason: 'readOnly' | 'noDelete' | 'noSpend' | 'noSettings' | 'host' | string
+}
+
 export interface RunRecord {
+  /** how each asked-for step went */
+  steps?: StepResult[]
+  /** requests the guardrails stopped while the app was open */
+  blocked?: BlockedRequest[]
+  /** why the run was cancelled, when it was said */
+  cancelReason?: string
+  /** written about every 20 s while running; a running run with none for 3 minutes is dead */
+  heartbeatAt?: string
+  /** the start of the app session that began this run */
+  bootId?: string
   /** the copy made in the project's output folder (or why it could not be made) */
   copy?: import('./output').OutputCopy
   /** the steps the video left out */
@@ -206,6 +252,8 @@ export type RunEvent =
   | { kind: 'rehearsal'; runId: string; board: RehearsalBoard }
   /** a step is waiting for the person (null: it no longer is) */
   | { kind: 'rehearsal-pause'; runId: string; pause: RehearsalPause | null }
+  /** requests a restriction stopped (every one so far), for example a POST the "look only" check blocked */
+  | { kind: 'blocked'; runId: string; blocked: BlockedRequest[] }
   | { kind: 'stage'; runId: string; stage: string; message: string }
   | { kind: 'log'; runId: string; message: string }
   | { kind: 'handoff'; runId: string; reason: string; message: string }
@@ -257,6 +305,38 @@ const parseAddress = (v: unknown): { ok: true; url: string } | { ok: false; why:
   }
 }
 
+/** the typed step list: strings and {do, expectText?, expectUrl?}; anything else is an error (never silently dropped) */
+export function cleanSteps(v: unknown): { ok: true; steps: AppStep[] } | { ok: false; error: string } {
+  if (v === undefined || v === null) return { ok: true, steps: [] }
+  if (!Array.isArray(v)) return { ok: false, error: 'steps must be a list of page actions, one per item' }
+  const out: AppStep[] = []
+  for (const [i, raw] of v.entries()) {
+    if (typeof raw === 'string') {
+      const t = raw.trim().slice(0, STEP_LIMITS.text)
+      if (t) out.push(t)
+      continue
+    }
+    if (raw && typeof raw === 'object') {
+      const o = raw as Record<string, unknown>
+      const d = str(o.do, STEP_LIMITS.text)
+      if (!d) return { ok: false, error: `steps[${i}] needs a "do" text` }
+      const expectText = str(o.expectText, 300)
+      const expectUrl = str(o.expectUrl, 500)
+      out.push(expectText || expectUrl ? { do: d, ...(expectText ? { expectText } : {}), ...(expectUrl ? { expectUrl } : {}) } : d)
+      continue
+    }
+    return { ok: false, error: `steps[${i}] must be a text or {do, expectText?, expectUrl?}` }
+  }
+  if (out.length > STEP_LIMITS.steps) return { ok: false, error: `Up to ${STEP_LIMITS.steps} steps can be saved` }
+  return { ok: true, steps: out }
+}
+
+/** the text of a step, whichever way it was typed */
+export const stepText = (s: AppStep): string => (typeof s === 'string' ? s : s.do)
+
+/** whether the browser shows a window: asked for, or the old "I'll sign in myself" */
+export const wantsWindow = (a: { browser?: BrowserMode; signIn?: string }): boolean => a.browser === 'window' || a.signIn === 'self'
+
 /** the single place a screen's input becomes something the main process will store and run */
 export function validateApp(raw: unknown): { ok: true; value: AppInput } | { ok: false; error: string } {
   if (!raw || typeof raw !== 'object') return { ok: false, error: 'Nothing to save' }
@@ -279,13 +359,21 @@ export function validateApp(raw: unknown): { ok: true; value: AppInput } | { ok:
   const signIn: SignInMode = r.signIn === 'self' || r.signIn === 'none' || r.signIn === 'profile' ? r.signIn : 'saved'
   const depth: Depth = DEPTHS.includes(r.depth as Depth) ? (r.depth as Depth) : 'standard'
   const c = (r.checks && typeof r.checks === 'object' ? r.checks : {}) as Record<string, unknown>
+  const allowPost = [...new Set((Array.isArray(c.allowPost) ? c.allowPost : []).map((x) => str(x, 300)).filter(Boolean))].slice(0, STEP_LIMITS.allowPost)
+  const stepsRead = cleanSteps(r.steps)
+  if (!stepsRead.ok) return stepsRead
+  const browser: BrowserMode | undefined = r.browser === 'window' ? 'window' : r.browser === 'hidden' ? 'hidden' : undefined
+  if (r.browser !== undefined && !browser) return { ok: false, error: 'browser must be "hidden" or "window"' }
+  const onUnmatched: UnmatchedMode | undefined = r.onUnmatched === 'skip' || r.onUnmatched === 'fail' || r.onUnmatched === 'pause' ? r.onUnmatched : undefined
+  if (r.onUnmatched !== undefined && !onUnmatched) return { ok: false, error: 'onUnmatched must be "pause", "skip" or "fail"' }
   const checks: AppChecks = {
     stayOnSites: c.stayOnSites !== false,
     readOnly: c.readOnly === true,
     noDelete: c.noDelete === true,
     noSpend: c.noSpend === true,
     noSettings: c.noSettings === true,
-    privacyMode: c.privacyMode === true
+    privacyMode: c.privacyMode === true,
+    ...(allowPost.length ? { allowPost } : {})
   }
   const mode: VideoMode = r.mode === 'launch' ? 'launch' : 'walkthrough'
   const l = (r.launch && typeof r.launch === 'object' ? r.launch : {}) as Record<string, unknown>
@@ -307,6 +395,13 @@ export function validateApp(raw: unknown): { ok: true; value: AppInput } | { ok:
       // left out entirely when there are none, so a saved app from before this existed stays byte-for-byte the same
       ...(urls.length ? { urls } : {}),
       context: str(r.context, 20000),
+      // each of these is left out when not given, so a saved app from before they existed stays byte-for-byte the same
+      ...(stepsRead.steps.length ? { steps: stepsRead.steps } : {}),
+      ...(str(r.narration, 6000) ? { narration: str(r.narration, 6000) } : {}),
+      ...(str(r.voiceDirection, 1500) ? { voiceDirection: str(r.voiceDirection, 1500) } : {}),
+      ...(browser ? { browser } : {}),
+      ...(onUnmatched ? { onUnmatched } : {}),
+      ...(r.strict === true ? { strict: true } : {}),
       document,
       signIn,
       username: username || undefined,

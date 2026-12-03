@@ -6,7 +6,12 @@ import { openSignInWindow, type SignInWindow } from './signInWindow'
 import { videoPoster } from '../assets/probe'
 import { join, resolve, sep } from 'node:path'
 import { DECIDE_CHANNEL, type CapabilityReport, type DecisionAnswer, type DecisionRequest } from '../../shared/agentBrief'
-import { brandSourceOf, isAppId, isRunId, validateApp, type RecordingRevision, type ReviewEdits, type RunEvent, type RunRecord } from '../../shared/appRecording'
+import { brandSourceOf, isAppId, isRunId, stepText, validateApp, wantsWindow, type BlockedRequest, type RecordingRevision, type ReviewEdits, type RunEvent, type RunRecord } from '../../shared/appRecording'
+import { BULLET } from './stepScript'
+import { HEARTBEAT_MS } from './store'
+import { registerAgentApi } from './agentApi'
+import { runPreflight } from './preflight'
+import { stepProblemNotes, stepResultsOf, strictFailure } from './stepResults'
 import type { PlatformId } from '../../shared/spec'
 import { PERSONAL_WORKSPACE_ID, isWorkspaceId, workspaceOf, type Workspace } from '../../shared/workspace'
 import { mapToFlows } from '../../shared/productMapFlows'
@@ -61,6 +66,8 @@ export interface AppReconIpcDeps {
   runner?: (input: RunInput, hooks: RunHooks) => Promise<RunOutput>
   /** whether a browser window can be opened to check the steps in (replaceable for tests) */
   canRehearse?: () => boolean
+  /** how roles are routed ('exclusive': no provider takes over when one fails), for the wording of a preflight failure */
+  roleMode?: () => 'order' | 'exclusive'
 }
 
 interface StartOptions {
@@ -87,7 +94,7 @@ const MAX_DOC = 200 * 1024
 
 export function registerAppReconIpc(d: AppReconIpcDeps): void {
   const runner = d.runner ?? runAppRecording
-  let current: { runId: string; appId: string; abort: AbortController; handoff?: () => void; review?: (edits: ReviewEdits | null) => void; decide?: (answers: DecisionAnswer[] | null) => void; control: { takeover: boolean }; rehearsal?: { pauser: Pauser; board: RehearsalBoard | null; pause: RehearsalPause | null; phase: 'check' | 'record'; watch: boolean } } | null = null
+  let current: { runId: string; appId: string; cancelReason?: string; abort: AbortController; handoff?: () => void; review?: (edits: ReviewEdits | null) => void; decide?: (answers: DecisionAnswer[] | null) => void; control: { takeover: boolean }; rehearsal?: { pauser: Pauser; board: RehearsalBoard | null; pause: RehearsalPause | null; phase: 'check' | 'record'; watch: boolean } } | null = null
   const fail = (err: unknown) => ({ ok: false as const, error: String((err as Error)?.message ?? err) })
   const send = (e: RunEvent) => d.emit('apprec:event', e)
   registerSkillIpc({ window: d.window })
@@ -98,6 +105,33 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
       /* no notifications here */
     }
   }
+
+  /** stops the run being made (when `runId` is given, only if it is that one) and keeps why */
+  function cancelCurrent(runId: string | undefined, reason: string | undefined): boolean {
+    if (!current || (runId && current.runId !== runId)) return false
+    current.cancelReason = (reason ?? '').trim().slice(0, 500) || undefined
+    current.abort.abort()
+    return true
+  }
+  /** a running run writes itself to disk now and then, so one that nothing writes to any more is known to be dead */
+  const beating = (rec: RunRecord): (() => void) => {
+    const t = setInterval(() => {
+      try {
+        d.store.saveRun({ ...rec, heartbeatAt: new Date().toISOString() })
+      } catch {
+        /* the next beat tries again */
+      }
+    }, HEARTBEAT_MS)
+    t.unref?.()
+    return () => clearInterval(t)
+  }
+  registerAgentApi({
+    store: d.store,
+    providers: d.providers,
+    aiAvailable: () => d.ai().available,
+    cancel: (runId, reason) => cancelCurrent(runId, reason ?? 'Stopped by an agent (no reason given).'),
+    musicKey: () => !!d.gemini?.()
+  })
 
   // an AI agent that shows up while a step is paused gets the longer wait at once
   onAgentActive(() => current?.rehearsal?.pauser.extend())
@@ -358,13 +392,26 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
     if (current || d.isBusy()) return fail('Another job is running. Wait for it to finish, then try again.')
     const login = d.store.secrets(id)
     if (app.signIn === 'saved' && !login) return fail('Add the username and password first')
+    const ai0 = d.ai()
+    if (app.useAi && ai0.available) {
+      // the writer and the voice are tried with one word each before anything is opened, so a key with no credit stops the run here
+      try {
+        const p0 = d.providers()
+        const pf = await runPreflight({ useAi: true, chat: p0.chat, speech: p0.speech, roleMode: d.roleMode?.(), music: app.aiMusic && d.gemini?.() ? { providerId: 'gemini' } : null })
+        if (!pf.ready) return fail(`${pf.reason ?? 'A provider this video needs cannot be used.'} ${pf.fix ?? ''}`.trim())
+      } catch {
+        /* a probe that cannot be made never stops a run */
+      }
+      if (current || d.isBusy()) return fail('Another job is running. Wait for it to finish, then try again.')
+    }
     if (app.signIn === 'profile') {
       if (signInWin) return fail('The sign-in window is still open. Sign in there, close it, then start the recording.')
       if (!existsSync(d.store.profileDir(id))) return fail('Press “Sign in once” first: sign in to the app in the window that opens, close it, then start the recording.')
     }
     const ai = d.ai()
     const useAi = app.useAi && ai.available
-    const watch = o.watch === true
+    // (a window the person asked for is shown from the start)
+    const watch = o.watch === true || wantsWindow(app)
 
     const rec = d.store.newRun(id)
     if (o.parent) {
@@ -373,7 +420,12 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
     }
     const abort = new AbortController()
     const control = { takeover: false }
-    const pauser = new Pauser({ signal: abort.signal, timeoutMs: () => (agentRecentlyActive() ? REHEARSAL_AGENT_TIMEOUT_MS : REHEARSAL_TIMEOUT_MS) })
+    // a step that did not work waits for an answer, unless the app says it is run without anyone: then it is left out at once
+    const pauser = new Pauser({ signal: abort.signal, timeoutMs: () => (agentRecentlyActive() ? REHEARSAL_AGENT_TIMEOUT_MS : REHEARSAL_TIMEOUT_MS), problemMs: () => (app.onUnmatched === 'skip' ? 0 : undefined) })
+    let checkBoard: RehearsalBoard | null = null
+    let failWith: string | null = null
+    let blockedAll: BlockedRequest[] = []
+    const stopBeating = beating(rec)
     // reused steps are not rehearsed: the recording checks and repairs them itself
     current = { runId: rec.id, appId: id, abort, control, ...(reuse ? {} : { rehearsal: { pauser, board: null, pause: null, phase: 'check' as const, watch } }) }
     d.setBusy(true)
@@ -385,6 +437,12 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
         send({ kind: 'stage', runId: rec.id, stage, message })
       },
       log: (message) => send({ kind: 'log', runId: rec.id, message }),
+      blocked: (list) => {
+        // the check and the recording each keep their own list: this is every request stopped so far, once each
+        blockedAll = [...blockedAll, ...list.filter((b) => !blockedAll.some((x) => x.method === b.method && x.url === b.url))]
+        rec.blocked = blockedAll
+        send({ kind: 'blocked', runId: rec.id, blocked: blockedAll })
+      },
       handoff: (info) =>
         new Promise<void>((resolveHandoff, reject) => {
           if (!current) return reject(new RunCancelled())
@@ -407,9 +465,20 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
       pauser,
       board: (board) => {
         if (current?.rehearsal) current.rehearsal.board = board
+        if (current?.rehearsal?.phase === 'check') {
+          checkBoard = board
+          rec.steps = stepResultsOf(board)
+        }
         send({ kind: 'rehearsal', runId: rec.id, board })
       },
       pause: (pause) => {
+        // onUnmatched "fail": a step that did not work ends the run, naming the step
+        if (pause && pause.kind === 'problem' && app.onUnmatched === 'fail' && !failWith) {
+          const st = (current?.rehearsal?.board ?? checkBoard)?.steps.find((s) => s.id === pause.stepId)
+          failWith = `Step ${st?.n ?? '?'}${st ? ` ("${st.asked.slice(0, 100)}")` : ''} could not be done and the app is set to fail on a step it cannot do (onUnmatched: "fail"): ${pause.message}`
+          abort.abort()
+          return
+        }
         const before = current?.rehearsal?.pause?.id
         if (current?.rehearsal) current.rehearsal.pause = pause
         send({ kind: 'rehearsal-pause', runId: rec.id, pause })
@@ -435,13 +504,20 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
             })
         }
     const changes = o.extraContext ? `\n\nChanges to make to the earlier video of this app (they win wherever they differ from the above):\n${o.extraContext}` : ''
-    const context = app.context + (app.document ? `\n\nAttached notes (information only):\n${app.document.text}` : '') + changes
+    // a typed step list is the script and the context is only background: its own list marks are taken off so they cannot be read as steps
+    const typed = app.steps?.length ? app.steps : undefined
+    const background = (typed ? app.context.split('\n').map((l) => l.replace(BULLET, '$2')).join('\n') : app.context)
+    const context = (typed ? `${typed.map((s) => stepText(s)).join('\n')}\n\n` : '') + background + (app.document ? `\n\nAttached notes (information only):\n${app.document.text}` : '') + changes
     const targetSec = o.targetSec ?? app.targetSec
     const base: Omit<RunInput, 'chat' | 'speech'> = {
       runDir: d.store.runDir(rec.id),
       startUrl: app.url,
       startUrls: [app.url, ...(app.urls ?? [])],
       context,
+      ...(typed ? { steps: typed } : {}),
+      ...(app.narration ? { narration: app.narration } : {}),
+      ...(app.voiceDirection ? { voiceDirection: app.voiceDirection } : {}),
+      ...(app.browser ? { browser: app.browser } : {}),
       mode: app.mode,
       launch: app.mode === 'launch' && app.launch ? { ...app.launch, targetSec } : undefined,
       signIn: app.signIn,
@@ -493,6 +569,10 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
         canRehearse: d.canRehearse?.() ?? canShowWindow(),
         watch,
         view,
+        afterCheck: (checked) => {
+          const f = app.strict ? strictFailure(stepResultsOf(checked.rehearsal?.board)) : null
+          if (f) throw new Error(f)
+        },
         onRecording: () => {
           if (current?.rehearsal) Object.assign(current.rehearsal, { board: null, pause: null, phase: 'record' })
           send({ kind: 'phase', runId: rec.id, phase: 'record' })
@@ -521,24 +601,41 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
           notes: out.plan.notes,
           blockedHosts: out.blockedHosts,
           enforced: out.enforced,
+          ...((): Partial<RunRecord> => {
+            const steps = stepResultsOf(board ?? checkBoard)
+            const blocked = [...blockedAll, ...(out.blocked ?? []).filter((b) => !blockedAll.some((x) => x.method === b.method && x.url === b.url))]
+            return { ...(steps.length ? { steps } : {}), ...(blocked.length ? { blocked } : {}) }
+          })(),
+          heartbeatAt: new Date().toISOString(),
           advisory: out.advisory,
           editable: out.editable,
           ...(out.partial ? { partial: out.partial } : {}),
           ...(o.parent ? { parentRunId: o.parent.runId, revision: o.parent.revision } : {})
         }
         if (out.video) d.store.savePlan(id, out.keep ?? out.plan)
-        record.notes = [...record.notes, ...(out.brandNotes ?? []), ...(out.mediaNotes ?? []), ...styleNotes]
+        record.notes = [...record.notes, ...(out.brandNotes ?? []), ...(out.mediaNotes ?? []), ...styleNotes, ...stepProblemNotes(record.steps ?? [])]
         const copy = out.video ? await d.deliver?.({ tool: 'record', workspaceId: app.workspaceId, title: app.name, video: out.video, log: (message) => send({ kind: 'log', runId: rec.id, message }) }) : undefined
         if (copy) record.copy = copy
         d.store.saveRun(record)
         send({ kind: 'done', runId: rec.id, run: record })
         notify('Your app video is ready', app.name)
       } catch (err) {
-        const cancelled = err instanceof RunCancelled || abort.signal.aborted
-        record = { ...rec, status: cancelled ? 'cancelled' : 'failed', finishedAt: new Date().toISOString(), error: cancelled ? undefined : String((err as Error)?.message ?? err) }
+        const cancelled = (err instanceof RunCancelled || abort.signal.aborted) && !failWith
+        const reason = current?.cancelReason
+        const steps = stepResultsOf(checkBoard)
+        record = {
+          ...rec,
+          status: cancelled ? 'cancelled' : 'failed',
+          finishedAt: new Date().toISOString(),
+          error: cancelled ? undefined : (failWith ?? String((err as Error)?.message ?? err)),
+          ...(cancelled ? { cancelReason: reason ?? 'Stopped in the app.' } : {}),
+          ...(steps.length ? { steps } : {}),
+          ...(blockedAll.length ? { blocked: blockedAll } : {})
+        }
         d.store.saveRun(record)
         send({ kind: cancelled ? 'cancelled' : 'failed', runId: rec.id, run: record })
       } finally {
+        stopBeating()
         meter.end(d.store.runDir(rec.id))
         current = null
         d.setBusy(false)
@@ -587,6 +684,7 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
       rec.parentRunId = parent.id
       d.store.saveRun(rec)
       const abort = new AbortController()
+      const stopBeating = beating(rec)
       current = { runId: rec.id, appId: app.id, abort, control: { takeover: false } }
       d.setBusy(true)
       send({ kind: 'started', runId: rec.id, appId: app.id })
@@ -632,10 +730,11 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
           notify('Your changed video is ready', app.name)
         } catch (err) {
           const cancelled = err instanceof ReviseCancelled || err instanceof RunCancelled || abort.signal.aborted
-          record = { ...rec, status: cancelled ? 'cancelled' : 'failed', finishedAt: new Date().toISOString(), error: cancelled ? undefined : String((err as Error)?.message ?? err) }
+          record = { ...rec, status: cancelled ? 'cancelled' : 'failed', finishedAt: new Date().toISOString(), error: cancelled ? undefined : String((err as Error)?.message ?? err), ...(cancelled ? { cancelReason: current?.cancelReason ?? 'Stopped in the app.' } : {}) }
           d.store.saveRun(record)
           send({ kind: cancelled ? 'cancelled' : 'failed', runId: rec.id, run: record })
         } finally {
+          stopBeating()
           meter.end(d.store.runDir(rec.id))
           current = null
           d.setBusy(false)
@@ -649,11 +748,7 @@ export function registerAppReconIpc(d: AppReconIpcDeps): void {
     }
   })
 
-  ipcMain.handle('apprec:cancel', () => {
-    if (!current) return false
-    current.abort.abort()
-    return true
-  })
+  ipcMain.handle('apprec:cancel', (_e, reason?: unknown) => cancelCurrent(undefined, typeof reason === 'string' ? reason : 'Stopped in the app.'))
 
   ipcMain.handle('apprec:handoffDone', () => {
     const h = current?.handoff

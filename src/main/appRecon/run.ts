@@ -20,7 +20,8 @@ import { parseDirectives, readUrls, readUseCase } from './directives'
 import { checkCompatibility, explore, openPage, passInterstitial, settle, type Depth, type Exploration } from './explore'
 import { narrate, voiceLine, voiceTone, type LaunchInfo } from './narrate'
 import { voiceDirection } from '../../shared/flows'
-import type { VoiceMode } from '../../shared/appRecording'
+import { wantsWindow, type AppStep, type BlockedRequest, type BrowserMode, type VoiceMode } from '../../shared/appRecording'
+import { scriptFromStepList, splitNarration } from './stepsPreview'
 import type { Pronunciation } from '../../shared/workspace'
 import { adoptFile, findVoice, writeRecordingRecord, type RecordedCard } from './recordingRecord'
 import { planBeats, type Plan } from './planner'
@@ -142,6 +143,16 @@ export interface RunInput {
   startUrls?: string[]
   /** what the video should show: typed text plus any attached document, already read */
   context: string
+  /** the typed step list: when given it is the script, and `context` is only background */
+  steps?: AppStep[]
+  /** facts and a hook to say: the script writer sees them, the step executor never does */
+  narration?: string
+  /** how the narrator sounds: goes to the voice provider as its instructions (wins over the project's voice) */
+  voiceDirection?: string
+  /** 'window': the browser is a visible window (also what a "checking your browser" page may need) */
+  browser?: BrowserMode
+  /** set by the retry after a "checking your browser" page that did not clear in a hidden browser */
+  windowForced?: boolean
   mode: 'walkthrough' | 'launch'
   launch?: LaunchInfo
   /** how the app is signed in to */
@@ -231,6 +242,8 @@ export interface RunHooks {
   log?: (message: string) => void
   /** the person has to do something in a browser window; resolves when they are done */
   handoff: (info: { reason: 'sign-in' | 'code' | 'captcha' | 'takeover'; url: string; message: string }) => Promise<void>
+  /** requests a restriction stopped (the whole list so far), whenever it grows */
+  blocked?: (list: BlockedRequest[]) => void
   /** the person may edit the plan; return null to cancel */
   review?: (plan: Plan, advisory: string[]) => Promise<Plan | null>
 }
@@ -245,6 +258,8 @@ export interface RunOutput {
   pages: number
   actions: number
   blockedHosts: Array<{ host: string; count: number }>
+  /** requests a restriction stopped (read-only, a host that is not allowed) */
+  blocked?: BlockedRequest[]
   enforced: string[]
   advisory: string[]
   redactionMisses: number
@@ -291,7 +306,36 @@ export class RunCancelled extends Error {
   }
 }
 
+/** the site's "checking your browser" page never let the browser through */
+export class BrowserCheckError extends Error {
+  constructor(readonly windowed: boolean) {
+    super(browserCheckMessage(windowed))
+  }
+}
+
+export function browserCheckMessage(windowed: boolean): string {
+  return windowed
+    ? 'The site kept showing its "checking your browser" page and never opened the app, even in a visible browser window, so no video was made. This is not a sign-in problem: the site needs no sign-in, it is a wait page. Leave the browser window open and try again, or ask whoever runs the site to let this computer through. (App setting: browser: "window".)'
+    : 'The site kept showing its "checking your browser" page and never opened the app, so no video was made. This is not a sign-in problem: the site needs no sign-in, it is a wait page that only clears in a visible browser. Set browser: "window" on the app and run it again.'
+}
+
+/**
+ * One run. A site whose "checking your browser" page does not clear in the hidden browser is tried once more in a visible
+ * window, by itself; only when that fails too does the run stop, naming the setting.
+ */
 export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<RunOutput> {
+  try {
+    return await runAppRecordingOnce(inp, hooks)
+  } catch (err) {
+    if (!(err instanceof BrowserCheckError) || err.windowed || inp.signal?.aborted) throw err
+    hooks.log?.('The site shows a "checking your browser" page that does not clear in a hidden browser. Trying again in a visible browser window, no sign-in needed.')
+    return runAppRecordingOnce({ ...inp, windowForced: true, ...(inp.rehearse ? { rehearse: { ...inp.rehearse, hidden: false } } : {}) }, hooks)
+  }
+}
+
+async function runAppRecordingOnce(inp: RunInput, hooks: RunHooks): Promise<RunOutput> {
+  // the browser is a window the person can see: asked for, the old "I'll sign in myself", or the retry after a wait page
+  const windowed = wantsWindow({ browser: inp.browser, signIn: inp.signIn }) || !!inp.windowForced
   const frame = filmFrame(inp.platform)
   const portrait = frame.height > frame.width
   // a portrait film records the app as a phone shows it (mobile layout, touch); a wide one records a desktop page
@@ -321,7 +365,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
   if (inp.planned) writeFileSync(join(inp.runDir, 'film-plan.json'), JSON.stringify(inp.planned, null, 2))
   const fp = pari?.plan ?? null
   // the narrator's direction: the project's voice, the project's plus this flow's notes, or the words of the flow's own brief (a flow without a voice direction keeps the house tone)
-  const voiceDir = inp.voice ? voiceDirection({ mode: inp.voice.mode, personality: inp.voice.personality, notes: inp.voice.notes, own: fp?.voice.tone }) : fp?.voice.tone
+  const voiceDir = inp.voiceDirection?.trim() ? inp.voiceDirection.trim() : inp.voice ? voiceDirection({ mode: inp.voice.mode, personality: inp.voice.personality, notes: inp.voice.notes, own: fp?.voice.tone }) : fp?.voice.tone
   // words the person ordered at the very start / end ("Start the intro with a question: ...") are the title / closing scene's narration, not a beat over a page
   const framedAsked = fp && inp.mode === 'launch' && inp.launch ? framedWords(fp) : {}
   const fpBeats = fp && (framedAsked.intro || framedAsked.outro) ? withoutFramed(fp) : fp
@@ -330,11 +374,14 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
   const ctxClean = withoutProductionSentences(inp.context)
   // a numbered list of steps is a script: it is performed exactly, and nothing else is opened
   // instructions the brief reader could not place are steps of the check (only a check is told of them)
-  const later = inp.rehearse && !inp.reuse && !inp.resume ? (fp?.later ?? []) : []
-  const agentPages = !!fp && !inp.reuse && !inp.resume && !later.length && agentFilmsPages(fp)
+  // (a typed step list is the whole list: nothing the brief reader could not place is added to it)
+  const later = inp.rehearse && !inp.reuse && !inp.resume && !inp.steps?.length ? (fp?.later ?? []) : []
+  const agentPages = !!fp && !inp.reuse && !inp.resume && !later.length && !inp.steps?.length && agentFilmsPages(fp)
   // no numbered list: the sentences of a prose brief, or the actions the AI plan wrote for its "script" page, are the steps
   // (whichever reads more clicks); a brief that names no steps at all is still explored as before
-  const readScript: StepScript | null = inp.reuse || agentPages ? null : (inp.resume?.script ?? parseStepScript(ctxClean) ?? stepsFromProse(ctxClean, fp))
+  // (the typed step list is the script when there is one; otherwise only the lines that are actions are read, never the narration)
+  const ctxActions = splitNarration(ctxClean).actions
+  const readScript: StepScript | null = inp.reuse || agentPages ? null : (inp.resume?.script ?? (inp.steps?.length ? scriptFromStepList(inp.steps, ctxClean) : (parseStepScript(ctxActions) ?? stepsFromProse(ctxActions, fp))))
   const script: StepScript | null = later.length ? withUnplacedSteps(ctxClean, readScript, later) : readScript
   if (inp.rehearse) {
     // pages named with nothing to do on them have nothing to try out: the video is made directly
@@ -346,6 +393,19 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
   const promptUrls = script ? [] : readUrls(ctxClean)
   const { guardrails, enforced, advisory } = interpretGuardrails(inp.guardrailText, [...starts, ...promptUrls], inp.checks)
   const gate = new PolicyGate(guardrails)
+  // requests the restrictions stopped are told as they happen, so a page that "failed to load" can be explained
+  let blockedSent = 0
+  const flushBlocked = () => {
+    if (gate.blockedRequests.length === blockedSent) return
+    blockedSent = gate.blockedRequests.length
+    hooks.blocked?.(gate.blockedRequests.map((b) => ({ ...b })) as BlockedRequest[])
+  }
+  const readOnlyNote = (): string => {
+    const hit = gate.blockedRequests.filter((b) => b.reason === 'readOnly')
+    if (!hit.length) return ''
+    const paths = [...new Set(hit.map((b) => { try { return `${b.method} ${new URL(b.url).pathname}` } catch { return b.method } }))].slice(0, 3).join(', ')
+    return `The "look only" check blocked ${paths} (a request that changes data), which may be why the page did not work. To let it through, add its path to checks.allowPost, or turn "look only" off.`
+  }
   const vault = inp.vault ?? { username: '', password: '' }
   const useVault = inp.signIn === 'saved' && !!inp.vault
   const secrets = inp.vault ? [vault.password, vault.username] : []
@@ -366,7 +426,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
   // at the wrong size whenever anything else takes a picture of it); the person helps through a picture, or a window of their own
   // signing in is one of the person's steps: the film starts signed out, in a fresh browser, and shows it
   const filmSignIn = !!inp.replay && (inp.signIn === 'saved' || inp.signIn === 'none') && asksToSignIn(inp.rehearsed?.script)
-  const browser = await launch({ ...device, userDataDir: profile ?? (filmSignIn ? undefined : inp.replay?.profileDir) ?? join(inp.runDir, 'profile'), headless: inp.signIn !== 'self' && !inp.rehearse, fitToScreen: !!inp.rehearse, hidden: !!inp.rehearse?.hidden }).catch((err) => {
+  const browser = await launch({ ...device, userDataDir: profile ?? (filmSignIn ? undefined : inp.replay?.profileDir) ?? join(inp.runDir, 'profile'), headless: !windowed && !inp.rehearse, fitToScreen: !!inp.rehearse, hidden: !!inp.rehearse?.hidden || (windowed && !!inp.replay && inp.signIn !== 'self') }).catch((err) => {
     if (profile) throw new Error(`The signed-in browser profile could not be opened (${String((err as Error)?.message ?? err).slice(0, 120)}). Close the sign-in window if it is still open, then try again.`)
     throw err
   })
@@ -380,6 +440,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
   }
   const onAbort = () => void browser.close().catch(() => undefined)
   inp.signal?.addEventListener('abort', onAbort)
+  const blockedTimer = setInterval(flushBlocked, 1500)
   try {
     // ------------------------------------------------------------ explore
     hooks.progress('explore', 'Opening the app')
@@ -397,7 +458,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     /** the person acts in a visible window with the same session; when they press Done the app carries on from where they left it */
     const takeOver = async (): Promise<string | void> => {
       const msg = 'You have the controls. Do what you need in the browser window (open the page you want in the video, for example), then press Done.'
-      if (inp.signIn === 'self' || inp.rehearse) {
+      if (windowed || inp.rehearse) {
         await hooks.handoff({ reason: 'takeover', url: page.url(), message: msg })
         await settle(page)
         return page.url()
@@ -429,7 +490,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
         await removeQuietly(join(inp.runDir, 'profile-takeover'))
       }
     }
-    if (!(await openPage(page, inp.startUrl, 30000))) throw new Error(BROWSER_CHECK)
+    if (!(await openPage(page, inp.startUrl, 30000))) throw new BrowserCheckError(windowed)
     const compat = await checkCompatibility(page)
     hooks.progress('explore', `Compatibility: ${compat.reason}`)
     if (compat.level === 'unlikely') throw new Error(`This app probably cannot be recorded. ${compat.reason}`)
@@ -455,7 +516,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       if (door) {
         hooks.progress('explore', `Opening "${door.label.trim()}"`)
         if (door.kind === 'link' && door.href) {
-          if (!(await openPage(page, door.href))) throw new Error(BROWSER_CHECK)
+          if (!(await openPage(page, door.href))) throw new BrowserCheckError(windowed)
         } else {
           await page.click(door.selector).catch(() => undefined)
           await passInterstitial(page)
@@ -580,6 +641,8 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       if (rehearsal) {
         const done = await rehearseScript(how, {
           ...rehearsal, live: livePage(page), secrets,
+          blockedNote: readOnlyNote,
+          expect: ({ text, url }) => expectOnPage(page, { text, url }),
           remember: async (selector) => {
             const at = await captureLocator(page, selector)
             if (at) captured.push({ selector, at })
@@ -766,7 +829,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
               ? `Only ${scriptOut.stats.effective} of ${scriptOut.stats.total} steps changed the page as written.`
               : `${scriptOut.stats.notDone ? `${scriptOut.stats.notDone} of ${scriptOut.stats.total} steps were skipped` : ''}${scriptOut.stats.notDone && scriptOut.stats.partial ? ' and ' : ''}${scriptOut.stats.partial ? `${scriptOut.stats.partial} only done in part` : ''}.` } }
         : {}),
-      blockedHosts: gate.blockedHosts(), enforced, advisory, redactionMisses: 0, runDir: inp.runDir, brandNotes: site?.notes ?? []
+      blockedHosts: gate.blockedHosts(), ...(gate.blockedRequests.length ? { blocked: gate.blockedRequests.map((b) => ({ ...b })) as BlockedRequest[] } : {}), enforced, advisory, redactionMisses: 0, runDir: inp.runDir, brandNotes: site?.notes ?? []
     }
     if (inp.rehearse) {
       writeFileSync(join(inp.runDir, 'rehearsal.json'), JSON.stringify(result ?? null, null, 2))
@@ -802,7 +865,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     const clipsPossible = !!inp.media?.tools && !ask.declined
     const clipPlaces: Placement[] = !clipsPossible ? [] : ask.requests.length ? [...new Set(ask.requests.map((r) => r.placement))] : inp.media?.clips && !fp ? ['start'] : []
     const problemAsked = fp ? wantsProblemCard(fp, clipsPossible && ask.requests.some((r) => r.part === 'problem')) : structure.problem
-    const narration = await narrate({ chat: inp.chat, speech, beats: plan.beats, mode: inp.mode, launch: inp.launch, context: fpBeats ? narrationBrief(fpBeats) : ctxClean, audience: (script ?? doneScript)?.audience ?? audienceOf(ctxClean), secrets, targetSec: inp.targetSec, styleDirection: inp.styleDirection, brand: brand || look ? { accent: brand?.accent ?? look?.accent.slice(1), logo: brand?.logo } : undefined, problem: problemAsked, clips: clipPlaces, voiceStyle: voiceDir, pronunciations: inp.voice?.pronunciations, opening: framedAsked.intro, closing: framedAsked.outro, product: inp.launch?.feature.split(/\s+/)[0]?.replace(/['\u2019]s$/i, ''), dir: inp.runDir, say })
+    const narration = await narrate({ chat: inp.chat, speech, beats: plan.beats, mode: inp.mode, launch: inp.launch, context: (fpBeats ? narrationBrief(fpBeats) : ctxClean) + (inp.narration?.trim() ? `\n\nThe person's narration notes (the hook and the facts to say; say them, invent nothing beyond them):\n${inp.narration.trim()}` : ''), audience: (script ?? doneScript)?.audience ?? audienceOf(ctxClean), secrets, targetSec: inp.targetSec, styleDirection: inp.styleDirection, brand: brand || look ? { accent: brand?.accent ?? look?.accent.slice(1), logo: brand?.logo } : undefined, problem: problemAsked, clips: clipPlaces, voiceStyle: voiceDir, pronunciations: inp.voice?.pronunciations, opening: framedAsked.intro, closing: framedAsked.outro, product: inp.launch?.feature.split(/\s+/)[0]?.replace(/['\u2019]s$/i, ''), dir: inp.runDir, say })
     // a result the person asked to see stays on screen long enough to be taken in, whatever the narration length
     for (const b of plan.beats) if ((b.kind === 'result' || b.kind === 'detail') && (narration.minSec.get(b.beat) ?? 0) < RESULT_HOLD_SEC) narration.minSec.set(b.beat, RESULT_HOLD_SEC)
     check()
@@ -818,7 +881,7 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     await prepare(rpage, recRedaction)
     if (cookies.length) await rpage.setCookie(...cookies.map((c) => ({ name: c.name, value: c.value, domain: c.domain, path: c.path, expires: c.expires, httpOnly: c.httpOnly, secure: c.secure, sameSite: c.sameSite })))
     // a browser check is waited out before the camera rolls, so it is never in the film
-    if (!(await openPage(rpage, plan.playbook.startUrl, 30000))) throw new Error(BROWSER_CHECK)
+    if (!(await openPage(rpage, plan.playbook.startUrl, 30000))) throw new BrowserCheckError(windowed)
     await new Promise((r) => setTimeout(r, 400))
     const rec = new FrameRecorder(rpage, join(inp.runDir, 'frames'))
     await rec.start(Math.round(screen.width * screen.scale), Math.round(screen.height * screen.scale), { sharp: screen.mobile })
@@ -1125,6 +1188,8 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
     })
     return { ...base, plan, ...(filmSkips.length ? { filmSkips } : {}), video: res.file, durationSec: res.durationSec, redactionMisses: take.redactionMisses, mediaNotes, aiClips: inserts.length, aiMusic: res.musicSource === 'ai', pari: report, editable }
   } finally {
+    clearInterval(blockedTimer)
+    flushBlocked()
     inp.signal?.removeEventListener('abort', onAbort)
     await browser.close().catch(() => undefined)
     // temporary files go once the browser has let go of them; a stubborn file never fails a finished run
@@ -1133,6 +1198,22 @@ export async function runAppRecording(inp: RunInput, hooks: RunHooks): Promise<R
       // a rehearsal's profile holds its sign-in for the recording (it goes with the rehearsal, when the next one replaces it)
       if (!inp.rehearse) await removeQuietly(join(inp.runDir, 'profile'))
     }
+  }
+}
+
+/** what a step said the page must show once it was done (`expectText`, `expectUrl`): looked for for a few seconds; null = as expected */
+export async function expectOnPage(page: Page, e: { text?: string; url?: string }): Promise<string | null> {
+  const until = Date.now() + 4000
+  let why: string | null = null
+  for (;;) {
+    why = null
+    if (e.url && !page.url().toLowerCase().includes(e.url.toLowerCase())) why = `the address is ${page.url().slice(0, 120)}, not one with "${e.url}"`
+    if (!why && e.text) {
+      const has = await page.evaluate((t) => (document.body?.innerText ?? '').toLowerCase().includes(t.toLowerCase()), e.text).catch(() => false)
+      if (!has) why = `the page does not show "${e.text}"`
+    }
+    if (!why || Date.now() > until) return why
+    await new Promise((r) => setTimeout(r, 400))
   }
 }
 
@@ -1200,7 +1281,6 @@ function prefixOfBeat(b: Plan['beats'][number], acted: ActOutcome): string {
   return ''
 }
 
-const BROWSER_CHECK = 'The site kept showing its "checking your browser" page and never opened the app, so no video was made. Choose "I\'ll sign in myself" so the check runs in a window you can see, or ask whoever runs the site to let this computer through.'
 /** the least time the result of a typed step (and what was opened to make the point) is held on screen */
 const RESULT_HOLD_SEC = 6.5
 /** a link or button that leads to the sign-in form */

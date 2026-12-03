@@ -22,6 +22,14 @@ export interface Sealer {
   dec: (sealed: string) => string
 }
 
+/** one value per app start: a run that began under another one cannot still be running */
+const BOOT_ID = `boot-${randomBytes(6).toString('hex')}`
+export const getBootId = (): string => BOOT_ID
+/** a running run is written to every this often, and is dead after this long without it */
+export const HEARTBEAT_MS = 20_000
+export const STALE_MS = 3 * 60_000
+export const CLOSED_ERROR = 'The app was closed during this run.'
+
 const rid = (prefix: string, n: number) => `${prefix}-${randomBytes(n).toString('hex').slice(0, n * 2)}`
 
 export class AppReconStore {
@@ -276,7 +284,7 @@ export class AppReconStore {
 
   newRun(appId: string): RunRecord {
     if (!isAppId(appId)) throw new Error('Invalid app id')
-    const rec: RunRecord = { id: rid('run', 8), appId, startedAt: new Date().toISOString(), status: 'running', notes: [] }
+    const rec: RunRecord = { id: rid('run', 8), appId, startedAt: new Date().toISOString(), status: 'running', notes: [], bootId: BOOT_ID, heartbeatAt: new Date().toISOString() }
     mkdirSync(this.runDir(rec.id), { recursive: true })
     this.saveRun(rec)
     return rec
@@ -306,10 +314,34 @@ export class AppReconStore {
     return out.sort((a, b) => b.startedAt.localeCompare(a.startedAt))
   }
 
-  /** a run that was still marked running when the app closed did not finish */
+/** a run that was still marked running when the app closed did not finish */
   markInterrupted(): void {
     for (const r of this.runs().filter((x) => x.status === 'running')) {
-      this.saveRun({ ...r, status: 'failed', error: 'The app was closed during this run.', finishedAt: new Date().toISOString() })
+      this.saveRun({ ...r, status: 'failed', error: CLOSED_ERROR, finishedAt: new Date().toISOString() })
     }
+  }
+
+  /** the run with this id as saved, or null */
+  run(runId: string): RunRecord | null {
+    if (!isRunId(runId)) return null
+    return this.readJson<RunRecord | null>(join(this.runDir(runId), 'run.json'), null)
+  }
+
+  /**
+   * Running runs that cannot be running: they began under another app start, or nothing has written to them for `staleMs`.
+   * They are marked failed ("The app was closed during this run."). `except`: the run this process is making right now.
+   */
+  sweepStale(o: { now?: number; staleMs?: number; except?: string } = {}): string[] {
+    const now = o.now ?? Date.now()
+    const staleMs = o.staleMs ?? STALE_MS
+    const swept: string[] = []
+    for (const r of this.runs().filter((x) => x.status === 'running' && x.id !== o.except)) {
+      const last = Date.parse(r.heartbeatAt ?? r.startedAt)
+      const otherBoot = !!r.bootId && r.bootId !== BOOT_ID
+      if (!otherBoot && Number.isFinite(last) && now - last < staleMs) continue
+      this.saveRun({ ...r, status: 'failed', error: CLOSED_ERROR, finishedAt: new Date(now).toISOString() })
+      swept.push(r.id)
+    }
+    return swept
   }
 }

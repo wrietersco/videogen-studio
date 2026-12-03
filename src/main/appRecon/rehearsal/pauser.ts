@@ -30,6 +30,8 @@ export interface WaitOptions<E> {
   says?: boolean
   /** asking to change a step ends this pause (requestEdit()) */
   editable?: boolean
+  /** a step that did not work: waits for `problemMs` (when the app sets one) instead of the usual time */
+  problem?: boolean
 }
 
 export class Pauser {
@@ -47,8 +49,13 @@ export class Pauser {
   private wanted: string | null = null
 
   constructor(
-    private readonly o: { timeoutMs?: number | (() => number); pollMs?: number; signal?: AbortSignal } = {}
+    private readonly o: { timeoutMs?: number | (() => number); /** how long a step that did not work waits (0 = skip it at once); absent = the usual time */ problemMs?: () => number | undefined; pollMs?: number; signal?: AbortSignal } = {}
   ) {}
+
+  /** how long a step that did not work waits, when that differs from the usual time */
+  get problemMs(): number | undefined {
+    return this.o.problemMs?.()
+  }
 
   get timeoutMs(): number {
     const t = this.o.timeoutMs
@@ -132,8 +139,9 @@ export class Pauser {
       const onAbort = () => finish({ type: 'cancelled' })
       const arm = () => {
         clearTimeout(timer)
-        deadline = Date.now() + this.timeoutMs
-        timer = setTimeout(() => finish({ type: 'timeout' }), this.timeoutMs)
+        const ms = (w.problem ? this.problemMs : undefined) ?? this.timeoutMs
+        deadline = Date.now() + ms
+        timer = setTimeout(() => finish({ type: 'timeout' }), ms)
         w.onDeadline?.(deadline)
       }
       const look = async () => {
