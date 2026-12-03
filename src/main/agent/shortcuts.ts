@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { MEDIA_MODELS } from '../../shared/pricing'
-import { getEvents, latestSeq } from './events'
+import { latestSeq } from './events'
+import { appInputSchema } from './appSchema'
+import { dryParse, firstEvent, saveAppForAgent, startRecording } from './appTools'
 import { invokeChannel } from './registry'
 import type { AgentContext, AgentTool } from './types'
 
@@ -15,19 +17,6 @@ const STYLES = ['social', 'explainer', 'motion3d', 'cinematic', 'documentary', '
 const QUALITIES = ['draft', 'standard', 'delivery'] as const
 
 const call = (ctx: AgentContext, channel: string, ...args: unknown[]): Promise<any> => invokeChannel(channel, args, ctx.window())
-
-/** wait (a few seconds at most) for an event that names the job that just started */
-async function firstEvent(since: number, match: (channel: string, p: Record<string, unknown>) => string | null, waitMs = 6000): Promise<string | null> {
-  const end = Date.now() + waitMs
-  for (;;) {
-    for (const e of getEvents(since, 500).events) {
-      const id = match(e.channel, (e.payload ?? {}) as Record<string, unknown>)
-      if (id) return id
-    }
-    if (Date.now() > end) return null
-    await new Promise((r) => setTimeout(r, 200))
-  }
-}
 
 const trimVideo = (p: any) => ({
   id: p.id,
@@ -74,27 +63,30 @@ export function shortcutTools(): AgentTool[] {
     {
       name: 'record_app',
       description:
-        'Record a screen video of a web app (the Record an app tab). Give either app_id of a saved app, or `app` (the same object apprec_save takes: name, url, steps…) to save and record it. Returns {job_id: run id}; follow with wait_for_job, then apprec_state (the finished run lists its video file) or apprec_play. The recording explores on its own; the person signs in once with apprec_sign_in_once if the app needs a login.',
+        'Record a screen video of a web app (the Record an app tab). Give app_id of a saved app, or `app` (typed fields: name, url, steps, narration, voiceDirection, browser, signIn, checks…): it is MERGED into the saved app (app.id or app_id picks which; without one a new app is made) and then recorded. Returns {ok, job_id, run_id, app_id} (same as apprec_start); follow with wait_for_job(job_id), then apprec_run(run_id) for the video file. '
+        + 'Options: dry_parse:true = do not start anything, just show how the steps will be read (action / narration / ignored); use it before a long run. watch:true = rehearse the steps first with pauses you can answer (apprec_rehearsal_say / _skip). reuse:true = skip exploring and re-recording and reuse the last saved route: pass it after a run failed at a late stage (e.g. "script", a provider problem) once that is fixed. Before starting, the providers are checked and the call fails at once with ready:false and the fix if one is not ready. '
+        + 'Page actions go in `steps`, spoken text in `narration`. A site that shows "checking your browser" to the hidden browser needs browser:"window". Guardrails: turning any checks.* OFF makes the person click Allow in the app (refusal = {denied, fields, alternative}); for read-style POSTs use checks.allowPost.',
       input: z.object({
-        app_id: z.string().optional(),
-        app: z.record(z.string(), z.any()).optional().describe('a new or changed saved app: {name, url, steps?, …}'),
-        reuse: z.boolean().optional().describe('reuse the saved route instead of exploring again'),
-        watch: z.boolean().optional().describe('check the steps first (rehearsal)')
+        app_id: z.string().optional().describe('id of a saved app'),
+        app: appInputSchema.optional().describe('a new or changed saved app (merged into app_id / app.id)'),
+        replace: z.boolean().optional().describe('true = `app` replaces the saved app instead of merging'),
+        reuse: z.boolean().optional().describe('reuse the saved route instead of exploring/recording again (after a failure at a late stage)'),
+        watch: z.boolean().optional().describe('rehearse (check) the steps first'),
+        dry_parse: z.boolean().optional().describe('only show how the steps will be read; start nothing, save nothing')
       }),
       safety: 'open',
       async run(a, ctx) {
+        if (a.dry_parse === true) return dryParse(ctx, a)
         let id = a.app_id as string | undefined
         if (a.app) {
-          const saved = await call(ctx, 'apprec:save', a.app)
-          if (!saved?.ok) return saved
-          id = saved.app?.id ?? id
+          const saved = await saveAppForAgent(ctx, a.app, { replace: a.replace, existingId: id })
+          if (!saved.ok) return saved
+          id = saved.app.id ?? id
+          const r = await startRecording(ctx, id as string, { reuse: a.reuse, watch: a.watch })
+          return { ...r, saved: { changed: saved.changed, ignored: saved.ignored } }
         }
         if (!id) return { ok: false, error: 'Give app_id or app.' }
-        const since = latestSeq()
-        const r = await call(ctx, 'apprec:start', id, { reuse: a.reuse === true, watch: a.watch === true })
-        if (r?.ok === false) return r
-        const run = await firstEvent(since, (c, p) => (c === 'apprec:event' && p.kind === 'started' && typeof p.runId === 'string' ? p.runId : null))
-        return { ok: true, job_id: run, app_id: id, next: 'wait_for_job' }
+        return startRecording(ctx, id, { reuse: a.reuse, watch: a.watch })
       }
     },
     {

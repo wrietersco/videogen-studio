@@ -1,3 +1,6 @@
+import { getBootId } from './engineApi'
+import { summarizeEvents, summarizePersisted, type JobState, type JobSummary } from './jobStatus'
+
 /** Ring buffer of everything the app pushes to its window, so agents can follow long jobs. */
 
 export interface AgentEvent {
@@ -69,6 +72,13 @@ export function getEvents(since = 0, limit = 200, channel?: string): { events: A
   return { events, latest: seq, dropped: since > 0 && since + 1 < oldest }
 }
 
+/** the agent-facing version: boards and pictures stripped, at most `limit` (default 30), newest kept */
+export function getEventsCompact(since = 0, limit = 30, channel?: string): { events: AgentEvent[]; latest: number; dropped: boolean; more?: number } {
+  const r = getEvents(since, 1000, channel)
+  const cut = r.events.length > limit ? r.events.slice(-limit) : r.events
+  return { events: cut.map(slimEvent), latest: r.latest, dropped: r.dropped, ...(r.events.length > limit ? { more: r.events.length - limit } : {}) }
+}
+
 const idsOf = (p: unknown): string[] => {
   if (!p || typeof p !== 'object') return []
   const o = p as Record<string, unknown>
@@ -85,11 +95,42 @@ export function isTerminal(e: AgentEvent): boolean {
   return false
 }
 
+/** the events that name a job, newest last (verbose callers only; the rehearsal board is always stripped) */
+export function eventsOfJob(jobId: string): AgentEvent[] {
+  return buffer.filter((e) => idsOf(e.payload).includes(jobId))
+}
+
+/** an event without the heavy parts (the rehearsal board, pictures of the page) */
+export function slimEvent(e: AgentEvent): AgentEvent {
+  const p = e.payload
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return e
+  const o = { ...(p as Record<string, unknown>) }
+  if ('board' in o) o.board = '[omitted: use apprec_run / read_logs]'
+  const pause = o.pause as Record<string, unknown> | null | undefined
+  if (pause && typeof pause === 'object' && 'shot' in pause) o.pause = { ...pause, shot: '[picture omitted]' }
+  const run = o.run as Record<string, unknown> | undefined
+  if (run && typeof run === 'object' && 'rehearsal' in run) o.run = { ...run, rehearsal: '[omitted]' }
+  return { ...e, payload: o }
+}
+
+export interface WaitResult extends JobSummary {
+  done: boolean
+  timedOut: boolean
+  /** machine status: running | done | failed | cancelled | unknown */
+  status: JobState
+  bootId: string
+  latest: number
+  /** only with verbose:true */
+  events?: AgentEvent[]
+}
+
 /**
  * Wait until a job ends. `jobId` may be a generation job id, a project id, an
  * app-recording/market run id, a business id or a footage project id.
+ * The answer is compact; `verbose` adds the job's latest raw events (board stripped).
+ * When the app restarted and nothing in memory names the job, the saved record decides.
  */
-export async function waitForJob(jobId: string, timeoutS: number): Promise<{ done: boolean; timedOut: boolean; status: string; events: AgentEvent[]; latest: number }> {
+export async function waitForJob(jobId: string, timeoutS: number, opts: { verbose?: boolean } = {}): Promise<WaitResult> {
   const deadline = Date.now() + Math.max(1, Math.min(timeoutS, 55)) * 1000
   const mine = (e: AgentEvent) => idsOf(e.payload).includes(jobId)
   const genActive = () => genJobs.some((j) => j.id === jobId || j.projectId === jobId)
@@ -99,8 +140,16 @@ export async function waitForJob(jobId: string, timeoutS: number): Promise<{ don
     if (!last) return false
     return isTerminal(last) || last.channel === 'gen:event'
   }
+  let persisted: JobSummary | null = null
+  let checkedPersisted = false
   for (;;) {
     if (finished()) break
+    if (!checkedPersisted && !buffer.some(mine)) {
+      checkedPersisted = true
+      persisted = await summarizePersisted(jobId)
+      // a record that has ended (or an interrupted run) answers at once
+      if (persisted && persisted.state !== 'running') break
+    }
     const left = deadline - Date.now()
     if (left <= 0) break
     await new Promise<void>((res) => {
@@ -111,20 +160,19 @@ export async function waitForJob(jobId: string, timeoutS: number): Promise<{ don
       })
     })
   }
-  const done = finished()
   const all = buffer.filter(mine)
-  const events = all.slice(done ? -50 : -6)
-  return { done, timedOut: !done, status: describeProgress(all, done), events, latest: seq }
-}
-
-/** one plain sentence on where a job is, so an agent can tell "still working" from "stuck" */
-function describeProgress(evs: AgentEvent[], done: boolean): string {
-  const last = evs[evs.length - 1]
-  if (!last) return done ? 'finished' : 'no news about this job yet (it may not have started, or the id is wrong)'
-  const p = (last.payload ?? {}) as Record<string, unknown>
-  const where = [p.stage ?? p.kind ?? p.job, p.status, typeof p.pct === 'number' ? `${Math.round(p.pct)}%` : '', p.message ?? p.phase ?? ''].filter((x) => x !== '' && x != null).join(' ')
-  const ago = Math.round((Date.now() - last.at) / 1000)
-  return done ? `finished (last: ${where})` : `still working — last news ${ago}s ago: ${where}. Long videos take several minutes; keep calling wait_for_job.`
+  const base = { bootId: getBootId(), latest: seq }
+  if (!all.length) {
+    const rec = persisted ?? (await summarizePersisted(jobId))
+    if (rec) {
+      const done = rec.state !== 'running' && rec.state !== 'unknown'
+      return { ...rec, done, timedOut: !done, status: rec.state, ...base }
+    }
+    return { state: 'unknown', status: 'unknown', done: false, timedOut: true, pause: null, message: `unknown job id "${jobId}": no news in this app session (app boot ${base.bootId}) and no saved record has that id. Check the id (start tools return job_id; apprec_state / list_projects list ids). If it was started before the app restarted it was not saved.`, ...base }
+  }
+  const done = finished()
+  const sum = summarizeEvents(all, done)
+  return { ...sum, done, timedOut: !done, status: sum.state, ...base, ...(opts.verbose ? { events: all.slice(done ? -50 : -6).map(slimEvent) } : {}) }
 }
 
 /** resolves at the next event, or after `ms` */
