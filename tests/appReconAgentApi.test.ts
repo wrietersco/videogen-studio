@@ -243,3 +243,12 @@ describe('product-map drafts use steps', () => {
     }
   })
 })
+
+describe('a typed value with no spaces needs no quotes', () => {
+  it('reads "type surah:55 in the Verse/surah/word box" as one typing action', () => {
+    const it0 = scriptFromStepList(['type surah:55 in the Verse/surah/word box'])!.items[0]
+    expect(it0.unread).toEqual([])
+    expect(it0.atoms[0]).toMatchObject({ action: 'type', text: 'surah:55' })
+    expect(String((it0.atoms[0] as { label: string }).label).toLowerCase()).toContain('verse')
+  })
+})

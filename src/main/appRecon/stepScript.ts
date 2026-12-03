@@ -942,6 +942,11 @@ function parseLine(n: number, said: string): ScriptItem {
         atoms: [{ action: 'type', label, text: uq(q), find: { target: label, kind: 'type', ...(p.region ? { region: p.region } : place.region ? { region: place.region } : {}), ...(p.within.length || place.within.length ? { within: [...new Set([...p.within, ...place.within])] } : {}) }, ...(prev?.action === 'key' ? { focused: true } : {}) } as Atom]
       }
     }
+    // a value with no spaces needs no quotes: "type surah:55 in the Verse/surah/word box"
+    if (tv && !q && (m = /^\s*(?:type|enter|input|write)\s+([^\s"“”'‘’`,]+)\s+(?:in|into|inside|on)\s+(?:the\s+)?(.+?)\s*$/i.exec(text)) && !/^(?:in|into|on|the|a|an|your|my|some|text|something|it|that|this)$/i.test(m[1])) {
+      const label = cleanName(m[2].replace(/\b(?:box|field|input)$/i, ''))
+      if (label) return { atoms: [{ action: 'type', label, text: m[1], find: { target: label, kind: 'type' } }] }
+    }
     // "email `grace@example.com`", "CVC `123`" after a typing clause: the next field of the same list
     if ((m = new RegExp(`^(?:and\\s+)?([\\w'’ -]{1,30}?)\\s*[:=]?\\s*\\u0001\\d+\\u0001$`).exec(text.replace(QUOTED_G, (x) => `\u0001${shield.push(x) - 1}\u0001`))) && prev?.action === 'type') {
       const label = cleanName(m[1])
