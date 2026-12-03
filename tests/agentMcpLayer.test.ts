@@ -222,3 +222,38 @@ describe('privacyMode is a guarded check', () => {
     expect(checksSwitchedOff({ checks: { privacyMode: false } }, { checks: { privacyMode: true } })).toEqual([])
   })
 })
+
+describe('record_app dry_parse through the same path as an MCP client (schema parse, JSON text for objects)', () => {
+  const run = async (args: Record<string, unknown>) => {
+    const t = shortcutTools().find((x) => x.name === 'record_app')!
+    const parsed = t.input.safeParse(args)
+    expect(parsed.success, JSON.stringify(parsed)).toBe(true)
+    return (await t.run((parsed as { data: never }).data, ctx)) as any
+  }
+  const kinds = (r: any) => r.preview.map((p: { line: string; kind: string }) => [p.line, p.kind])
+
+  it('steps inside app', async () => {
+    const r = await run({ dry_parse: true, app: { name: 'Demo', url: 'https://example.com', steps: ['click Sign in', 'type hello in the search box'] } })
+    expect(r.preview.length).toBeGreaterThanOrEqual(2)
+    expect(kinds(r).every(([, k]: string[]) => k === 'action')).toBe(true)
+  })
+
+  it('steps beside app (shortcut) are not dropped', async () => {
+    const r = await run({ dry_parse: true, app: { name: 'Demo', url: 'https://example.com' }, steps: ['click Sign in', 'type hello in the search box'] })
+    expect(r.preview.length).toBeGreaterThanOrEqual(2)
+    expect(JSON.stringify(r.preview)).toContain('Sign in')
+  })
+
+  it('numbered lines plus a Voiceover line in context: actions and narration', async () => {
+    const r = await run({ dry_parse: true, app: { name: 'Demo', url: 'https://example.com', context: '1. click Sign in\n2. type hello in the search box\nVoiceover: Welcome to the demo.' } })
+    const k = kinds(r)
+    expect(k.length).toBeGreaterThanOrEqual(3)
+    expect(k.some(([, kind]: string[]) => kind === 'action')).toBe(true)
+    expect(k.some(([l, kind]: string[]) => /Welcome/.test(l) && kind === 'narration')).toBe(true)
+  })
+
+  it('top-level context shortcut works too', async () => {
+    const r = await run({ dry_parse: true, app_id: 'app-1', context: '1. click Pricing\nVoiceover: Hello.' })
+    expect(r.preview.length).toBeGreaterThanOrEqual(2)
+  })
+})

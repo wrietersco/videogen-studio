@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { MEDIA_MODELS } from '../../shared/pricing'
 import { latestSeq } from './events'
-import { appInputSchema } from './appSchema'
+import { APP_SHAPE, appInputSchema } from './appSchema'
 import { dryParse, firstEvent, saveAppForAgent, startRecording } from './appTools'
 import { invokeChannel } from './registry'
 import type { AgentContext, AgentTool } from './types'
@@ -72,10 +72,17 @@ export function shortcutTools(): AgentTool[] {
         replace: z.boolean().optional().describe('true = `app` replaces the saved app instead of merging'),
         reuse: z.boolean().optional().describe('reuse the saved route instead of exploring/recording again (after a failure at a late stage)'),
         watch: z.boolean().optional().describe('rehearse (check) the steps first'),
-        dry_parse: z.boolean().optional().describe('only show how the steps will be read; start nothing, save nothing')
+        dry_parse: z.boolean().optional().describe('only show how the steps will be read; start nothing, save nothing'),
+        steps: APP_SHAPE.steps.describe('shortcut for app.steps (the page actions)'),
+        narration: APP_SHAPE.narration.describe('shortcut for app.narration'),
+        context: APP_SHAPE.context.describe('shortcut for app.context (the brief)')
       }),
       safety: 'open',
-      async run(a, ctx) {
+      async run(input, ctx) {
+        // `steps`, `narration` and `context` may sit beside `app` (agents often put them there): fold them in
+        const { steps, narration, context, ...rest } = input
+        const extra = Object.fromEntries(Object.entries({ steps, narration, context }).filter(([, v]) => v !== undefined))
+        const a = Object.keys(extra).length ? { ...rest, app: { ...(rest.app ?? {}), ...extra } } : rest
         if (a.dry_parse === true) return dryParse(ctx, a)
         let id = a.app_id as string | undefined
         if (a.app) {
