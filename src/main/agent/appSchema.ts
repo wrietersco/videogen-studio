@@ -15,7 +15,7 @@ const checks = z
     noDelete: z.boolean().optional().describe('never delete anything. Switching it off needs the person to Allow.'),
     noSpend: z.boolean().optional().describe('never buy or pay. Switching it off needs the person to Allow.'),
     noSettings: z.boolean().optional().describe('never change settings. Switching it off needs the person to Allow.'),
-    privacyMode: z.boolean().optional().describe('blur names and private details'),
+    privacyMode: z.boolean().optional().describe('blur names and private details. Switching it off needs the person to Allow.'),
     allowPost: z.array(z.string()).optional().describe('with readOnly on: URL parts of read-style POST requests that may go through (e.g. ["/v1/compare"]). Adding entries never needs approval.')
   })
   .describe('guardrails. Merge-saved: only the keys you send change.')

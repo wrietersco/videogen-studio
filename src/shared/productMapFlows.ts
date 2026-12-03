@@ -141,11 +141,14 @@ export function jobToFlow(map: ProductMap, job: ProductJob, o: DraftOptions): Dr
   // Free sentences anywhere else in the brief would be read as steps it could not place, and each would stop the rehearsal.
   const clip = (t: string) => t.replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '')
   const say = [job.showsOff, ...(job.narrationHints ?? [])].map(clip).filter(Boolean).join('; ').slice(0, 600)
-  const context = [`Create a video on "${job.title.replace(/"/g, "'")}".`, '', ...lines.map((l, i) => `${i + 1}. ${l}`), ...(say ? [`${lines.length + 1}. explain that ${say.charAt(0).toLowerCase()}${say.slice(1)}`] : [])].join('\n').slice(0, 20000)
+  // the page actions are the typed step list (one per item); what to make clear is narration, so it can never be read as a step
+  const context = `Create a video on "${job.title.replace(/"/g, "'")}".`
   const input: AppInput = {
     name: job.title.slice(0, 80),
     url,
     context,
+    ...(lines.length ? { steps: lines.map((l) => l.slice(0, 600)).slice(0, 60) } : {}),
+    ...(say ? { narration: `Make clear that ${say.charAt(0).toLowerCase()}${say.slice(1)}` } : {}),
     document: null,
     signIn: !login || isPublicLogin(login) ? 'none' : 'self',
     guardrailText: '',

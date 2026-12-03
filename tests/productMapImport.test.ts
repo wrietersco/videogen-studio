@@ -50,6 +50,8 @@ describe('reading a map file in place', () => {
 
 describe('jobs become draft flows', () => {
   const opts = { mapName: 'Shelfmark', importedAt: '2026-11-30T00:00:00.000Z' }
+  /** the typed step list written out as a numbered list, which is how the engine's own reader sees one */
+  const listOf = (input: { steps?: Array<string | { do: string }> }): string => (input.steps ?? []).map((s, i) => `${i + 1}. ${typeof s === 'string' ? s : s.do}`).join('\n')
   it('one flow per job, area named, steps numbered in the engine’s own step format, nothing unreadable', () => {
     const map = sample()
     const flows = mapToFlows(map, opts)
@@ -61,36 +63,36 @@ describe('jobs become draft flows', () => {
     expect(first.source).toEqual({ kind: 'product-map', jobId: 'job.find-a-book', mapName: 'Shelfmark', importedAt: opts.importedAt })
     expect(first.input.signIn).toBe('none') // the visitor needs no sign-in
     expect(first.input.url).toBe('https://shelfmark.example.com/') // the first "open" is where it starts
-    expect(first.input.context).toContain('1. type "Ibn Battuta" in the "Search by title or author" field')
+    expect(first.input.steps![0]).toBe('type "Ibn Battuta" in the "Search by title or author" field')
+    expect(first.input.context).toBe('Create a video on "Find a book in seconds".')
     for (const f of flows) {
-      const script = parseStepScript(f.input.context)
+      const script = parseStepScript(listOf(f.input))
       expect(script, f.input.name).not.toBeNull()
       expect(script!.items.every((i) => i.unread.length === 0), f.input.name).toBe(true)
       // what the engine really runs: not one sentence of the brief may be left over as an instruction it cannot place
-      const plan = accountFor(f.input.context, readBriefByRules({ context: f.input.context, mode: 'walkthrough' } as never))
+      const plan = accountFor(listOf(f.input), readBriefByRules({ context: listOf(f.input), mode: 'walkthrough' } as never))
       expect(plan.unplaced, f.input.name).toEqual([])
       expect(f.dropped).toEqual([])
     }
   })
-  it('what the video should make clear is one last "explain" step, so nothing else in the brief reads as a step', () => {
+  it('what the video should make clear is the narration, so it can never be read as a step', () => {
     const first = mapToFlows(sample(), opts)[0]
-    const lines = first.input.context.split('\n')
-    expect(lines[0]).toBe('Create a video on "Find a book in seconds".')
-    expect(lines.at(-1)).toBe('3. explain that search that filters while you type; Every book the library owns, searchable by anyone')
-    expect(parseStepScript(first.input.context)!.items.at(-1)!.explain).toBeTruthy()
+    expect(first.input.steps).toHaveLength(2)
+    expect(first.input.steps!.join(' ')).not.toMatch(/explain|make clear/i)
+    expect(first.input.narration).toBe('Make clear that search that filters while you type; Every book the library owns, searchable by anyone')
   })
   it('a signed-in job starts with the engine’s own sign-in step and asks the person to sign in', () => {
     const flows = mapToFlows(sample(), opts)
     const add = flows.find((f) => f.input.name === 'Add a new book')!
     expect(add.input.signIn).toBe('self')
-    expect(add.input.context).toContain('1. log into the app')
+    expect(add.input.steps![0]).toBe('log into the app')
   })
   it('writes selects, scrolls and waits as plain steps, and only the picked jobs are made', () => {
     const map = sample()
     const only = mapToFlows(map, { ...opts, jobIds: ['job.browse-shelf'] })
     expect(only).toHaveLength(1)
-    expect(only[0].input.context).toContain('select "History" from the "Shelf" dropdown')
-    expect(only[0].input.context).toContain('scroll down')
+    expect(only[0].input.steps).toContain('select "History" from the "Shelf" dropdown')
+    expect(listOf(only[0].input)).toContain('scroll down')
   })
   it('a step on a control the map does not define is reported, not silently lost', () => {
     const map = sample()
@@ -99,7 +101,7 @@ describe('jobs become draft flows', () => {
   })
   it('leaves a "wait" out: the engine waits for the page itself, and a wait it cannot check would be skipped and reported', () => {
     const first = mapToFlows(sample(), opts)[0]
-    expect(first.input.context).not.toMatch(/wait/i)
+    expect(listOf(first.input)).not.toMatch(/wait/i)
     expect(first.dropped).toEqual([])
   })
   it('knows a public login from a signed-in one', () => {

@@ -261,7 +261,7 @@ export const CHANNELS: ChannelSpec[] = [
   spec('apprec:rehearsalEdit', 'apprec_rehearsal_edit', 'Edit a rehearsal step.', { stepId: str() }),
   spec('apprec:reopen', 'apprec_reopen', 'Reopen a finished run at one step to redo from there.', { runId: id('run'), stepId: str() }),
   spec('apprec:revise', 'apprec_revise', 'Change a finished recording with plain-words feedback (background).', { runId: id('run'), request: str() }),
-  spec('apprec:cancel', 'apprec_cancel', 'Stop the running recording.'),
+  spec('apprec:cancel', 'apprec_cancel', 'Stop the running recording. Say why in `reason`: it is kept on the run record.', { reason: opt(str('why the recording is being stopped')) }),
   spec('apprec:handoffDone', 'apprec_handoff_done', 'Tell the recording that the person finished what they did by hand.'),
   spec('apprec:decide', 'apprec_decide', 'Answer the questions the recording agent asked (answers array, or null to cancel).', { answers: any('decision answers or null') }),
   spec('apprec:review', 'apprec_review', 'Send edits to the review of a recording: edits {…}.', { edits: any('review edits') }),

@@ -254,7 +254,9 @@ export class AppReconStore {
           continue
         }
         // only what the map decides is refreshed; sign-in, voice, look and options stay as they were
-        apps[at] = { ...cur, name: fields.name, url: fields.url, context: fields.context, area: fields.area, tags: fields.tags, source: src, updatedAt: now }
+        apps[at] = { ...cur, name: fields.name, url: fields.url, context: fields.context, steps: fields.steps, narration: fields.narration, area: fields.area, tags: fields.tags, source: src, updatedAt: now }
+        if (!apps[at].steps) delete apps[at].steps
+        if (!apps[at].narration) delete apps[at].narration
         updated.push(apps[at])
         continue
       }

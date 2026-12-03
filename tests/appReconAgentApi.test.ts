@@ -219,3 +219,27 @@ describe('onUnmatched: skip', () => {
     expect(p.timeoutMs).toBe(60_000)
   })
 })
+
+describe('product-map drafts use steps', () => {
+  it('an untouched draft is refreshed with new steps and narration on re-import; an edited one is left alone', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'vg-draft-'))
+    try {
+      const store = new AppReconStore(dir, seal)
+      const mk = (steps: string[], narration?: string): AppInput => {
+        const v = validateApp({ name: 'Find a book', url: 'https://shelf.example.com/', signIn: 'none', context: 'Create a video on "Find a book".', steps, ...(narration ? { narration } : {}) })
+        return (v as { ok: true; value: AppInput }).value
+      }
+      const source = { kind: 'product-map' as const, jobId: 'job.1', mapName: 'Shelf', importedAt: '2026-12-01T00:00:00.000Z' }
+      const first = store.importDrafts([{ input: mk(['click Search'], 'Make clear that it is fast'), source }])
+      expect(first.created[0].steps).toEqual(['click Search'])
+      const again = store.importDrafts([{ input: mk(['click Search', 'click Books']), source: { ...source, importedAt: '2026-12-02T00:00:00.000Z' } }])
+      expect(again.updated[0].steps).toEqual(['click Search', 'click Books'])
+      expect(again.updated[0].narration).toBeUndefined()
+      // the person edits it: a later import leaves it alone
+      store.save({ ...mk(['mine']), id: first.created[0].id })
+      expect(store.importDrafts([{ input: mk(['other']), source }]).skipped).toHaveLength(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

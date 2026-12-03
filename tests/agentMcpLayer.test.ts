@@ -6,6 +6,7 @@ import { appInputSchema } from '../src/main/agent/appSchema'
 import { shortcutTools } from '../src/main/agent/shortcuts'
 import { buildTools } from '../src/main/agent/tools'
 import { getBootId } from '../src/main/agent/engineApi'
+import { registerAgentApi } from '../src/main/appRecon/agentApi'
 
 let asked: string[] = []
 let allow = true
@@ -34,6 +35,8 @@ beforeAll(() => {
   })
   ipc.handle('apprec:rehearsalAnswer', (_e, ...a: unknown[]) => (answers.push(a), a[0] === 'p-1'))
   ipc.handle('apprec:start', () => ({ ok: true }))
+  // the engine's side of the door: the saved runs (the real store reads them from disk; here they are the test's list)
+  registerAgentApi({ store: { run: (id: string) => runs.find((r) => r.id === id) ?? null, sweepStale: () => [] } as never, providers: () => ({ chat: null, speech: null }), aiAvailable: () => false, cancel: () => true })
 })
 
 beforeEach(() => {
@@ -176,11 +179,13 @@ describe('apprec_save', () => {
 })
 
 describe('record_app, apprec_rehearsal_skip, tool list', () => {
-  it('dry_parse starts and saves nothing, and says when the engine cannot preview', async () => {
+  it('dry_parse starts and saves nothing, and shows how each line is read', async () => {
     const t = shortcutTools().find((x) => x.name === 'record_app')!
     const r: any = await t.run({ app_id: 'app-1', dry_parse: true }, ctx)
     expect(r).toMatchObject({ ok: true, dry_parse: true })
-    expect(r.preview).toEqual({ unavailable: true })
+    expect(Array.isArray(r.preview)).toBe(true)
+    expect(r.preview.map((p: { line: string; kind: string }) => [p.line, p.kind])).toEqual([['KEEP ME', 'ignored']])
+    expect(r.note).toBeUndefined()
     expect(saves).toHaveLength(0)
   })
 
@@ -207,5 +212,13 @@ describe('record_app, apprec_rehearsal_skip, tool list', () => {
     expect(save.description).toMatch(/MERGES/)
     expect(names).toContain('apprec_rehearsal_skip')
     expect(names).toContain('apprec_run')
+  })
+})
+
+describe('privacyMode is a guarded check', () => {
+  it('switching privacyMode off asks the person', async () => {
+    const { checksSwitchedOff } = await import('../src/main/agent/appSchema')
+    expect(checksSwitchedOff({ checks: { privacyMode: true } }, { checks: { privacyMode: false } })).toEqual(['checks.privacyMode'])
+    expect(checksSwitchedOff({ checks: { privacyMode: false } }, { checks: { privacyMode: true } })).toEqual([])
   })
 })
