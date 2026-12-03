@@ -10,6 +10,12 @@ STUCK OR FAILED?
 - read_logs(source: "recording" | "project" | "footage" | "market" | "app") shows the status, errors, notes and every step of a job as text. Use level:"error" on source "app" for crashes and screen errors.
 - When a recording is paused on a step ("This step needs you"), call wait_for_attention: it returns the pauseId, what failed and the exact tools to answer (apprec_rehearsal_say with clearer words, apprec_rehearsal_point, apprec_rehearsal_answer "skip", or apprec_rehearsal_edit + apprec_reopen). While you are connected a pause waits 3 minutes (90 s otherwise); if nobody answers the step is skipped. apprec_rehearsal_touch starts the clock again. It also reports questions the recording / editing / marketing agents ask (use apprec_decide, footage_decide, market_decide) and hand-offs.
 
+RECORDING AN APP (record_app)
+- Save with typed fields: page actions in \`steps\`, spoken text in \`narration\`, tone in \`voiceDirection\`; unknown fields are refused with a hint. apprec_save merges into the saved app (replace:true overwrites) and returns what changed.
+- Try record_app({app_id, dry_parse:true}) first to see how the steps will be read; the call fails at once with ready:false if a provider is not ready. A site that shows "checking your browser" needs browser:"window". After a failed late stage pass reuse:true.
+- wait_for_job is compact; if it shows \`pause\`, answer with apprec_rehearsal_say / _point / _answer / _skip (it auto-skips after the countdown). apprec_run(run_id) gives status, video path and per-step results (a done run may still list skipped/unverified steps: check them).
+- Guardrails: switching any checks.* OFF makes the person click Allow in the app; if denied you get {denied, fields, alternative} — for read-style POSTs under readOnly use checks.allowPost. Passwords are never yours.
+
 COST AND SAFETY
 - Nothing here bypasses the plan, credits or money guard: AI work is counted and charged exactly as for the person. For tests and drafts use create_video with free:true (programmatic engine, no AI cost) or the mock provider.
 - Deleting a video, project, recording, business, brand kit or asset asks the person to Allow/Deny in the app; the answer comes back to you. If denied, do not retry.
