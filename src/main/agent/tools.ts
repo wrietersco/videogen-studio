@@ -3,42 +3,12 @@ import { CHANNELS, type ChannelSpec } from './catalog'
 import { getEventsCompact, waitForJob } from './events'
 import { apprecTools } from './appTools'
 import { hasChannel, invokeChannel } from './registry'
+import { withPickedPaths } from './pick'
+import { mapTools } from './mapTools'
 import { uiTools } from './uiTools'
 import { shortcutTools } from './shortcuts'
 import { logTools } from './logTools'
 import type { AgentContext, AgentTool } from './types'
-
-/** one file/folder-picker override at a time (a picker answers with the paths the agent gave) */
-let pickLock: Promise<unknown> = Promise.resolve()
-
-async function withPickedPaths<T>(paths: string[], fn: () => Promise<T>): Promise<T> {
-  const run = async (): Promise<T> => {
-    const { dialog } = await import('electron')
-    const openOrig = dialog.showOpenDialog
-    const saveOrig = dialog.showSaveDialog
-    const restore = (): void => {
-      dialog.showOpenDialog = openOrig
-      dialog.showSaveDialog = saveOrig
-    }
-    // one-shot: the first dialog the handler opens is answered with the agent's paths
-    dialog.showOpenDialog = (async () => {
-      restore()
-      return { canceled: false, filePaths: paths }
-    }) as typeof dialog.showOpenDialog
-    dialog.showSaveDialog = (async () => {
-      restore()
-      return { canceled: false, filePath: paths[0] }
-    }) as typeof dialog.showSaveDialog
-    try {
-      return await fn()
-    } finally {
-      restore()
-    }
-  }
-  const next = pickLock.then(run, run)
-  pickLock = next.catch(() => undefined)
-  return next
-}
 
 /** big pictures and runaway text are replaced so a tool answer stays readable */
 export function sanitize(value: unknown, depth = 0): unknown {
@@ -99,7 +69,7 @@ const eventTools = (): AgentTool[] => [
 /** every tool an agent can use right now (human-only channels are never included) */
 export function buildTools(): AgentTool[] {
   // shortcuts first, then the live screen, then job following, then one tool per app action
-  const tools = [...shortcutTools(), ...uiTools().filter((t) => t.safety !== 'human_only'), ...eventTools(), ...logTools(), ...apprecTools(), ...CHANNELS.filter((c) => c.safety !== 'human_only' && hasChannel(c.channel)).map(channelTool)]
+  const tools = [...shortcutTools(), ...mapTools(), ...uiTools().filter((t) => t.safety !== 'human_only'), ...eventTools(), ...logTools(), ...apprecTools(), ...CHANNELS.filter((c) => c.safety !== 'human_only' && hasChannel(c.channel)).map(channelTool)]
   const seen = new Set<string>()
   return tools.filter((t) => (seen.has(t.name) ? false : (seen.add(t.name), true)))
 }

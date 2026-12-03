@@ -48,6 +48,10 @@ Use the address and the `Authorization: Bearer <token>` header from the panel.
 5. `apprec_run(run_id)` gives the video path and the per-step results. A finished run can still list `skipped` or `unverified` steps: check them. `strict:true` on the app fails the run on any such step.
 6. After a failed run: `watch:true` rehearses the steps first; `reuse:true` skips exploring and re-recording and reuses the last saved route (use it after a late failure such as `script`, once the provider is fixed). A site that shows "checking your browser" to the hidden browser needs `browser:"window"` (this is not a sign-in: `signIn` is for credentials only).
 
+## Importing a product map as an agent
+
+`import_product_map({map_json | path})` does open → optional live check → import in one call and returns `{token, product, jobs:[{id,name}], created, updated, skipped, dropped, appIds}`. Pass the map you just wrote as `map_json` (object or JSON string; no file or dialog needed) or a `path`. An invalid map returns `{ok:false, stage:"open", errors:[…]}` as readable lines; `apprec_skill_prompt` gives the text that teaches an AI to write a valid map. `live_check:true` opens the map's pages in the recorder's browser first and may need a second call with the returned `token` (it can take minutes). Importing the same map again refreshes drafts nobody edited and leaves edited ones (`skipped`). The same works step by step: `apprec_map_open` (also takes `map_json`) → optional `apprec_map_live` → `apprec_map_import`.
+
 ## What stays with you
 
 - Signing in or up, passwords, licence keys, API keys, payments and plan changes, removing devices, and the AI-agent settings themselves. These are never offered to an assistant, and their buttons on screen refuse its clicks.
@@ -64,6 +68,6 @@ Press **Stop** in the banner, or switch the setting off. The assistant is discon
 - `src/main/agent/registry.ts` wraps `ipcMain.handle` at startup, so every channel is recorded.
 - `src/main/agent/catalog.ts` names every channel as a tool, with a zod input schema and a safety class (`open`, `confirm`, `human_only`).
 - `src/main/agent/shortcuts.ts` (outcome tools), `uiTools.ts` (live screen), `events.ts` (event buffer, `get_events`, `wait_for_job`), `server.ts` (Streamable HTTP MCP server), `control.ts` (on/off, port, token).
-- `src/main/agent/appSchema.ts` (typed saved-app schema, merge, checks diff), `appTools.ts` (`apprec_state`, `apprec_run`, `apprec_save`, `apprec_start`, `apprec_rehearsal_skip`), `jobStatus.ts` (compact job summaries, saved-record fallback), `engineApi.ts` (the one adapter to the recording engine's agent API: `parseStepsPreview`, `preflightRun`, `readRun`, `getBootId`, `cancelRun`; local fallbacks until `appRecon/agentApi.ts` exists).
+- `src/main/agent/appSchema.ts` (typed saved-app schema, merge, checks diff), `appTools.ts` (`apprec_state`, `apprec_run`, `apprec_save`, `apprec_start`, `apprec_rehearsal_skip`), `jobStatus.ts` (compact job summaries, saved-record fallback), `mapTools.ts` (`import_product_map`, `apprec_map_open` with inline JSON), `pick.ts` (answers native pickers with an agent's paths), `engineApi.ts` (the one adapter to the recording engine's agent API: `parseStepsPreview`, `preflightRun`, `readRun`, `getBootId`, `cancelRun`; local fallbacks until `appRecon/agentApi.ts` exists).
 - `src/main/agent/guide.ts` is the instruction text every connecting assistant receives.
 - To make a control unreachable by screen tools, put `data-agent-human` on it or an ancestor.
