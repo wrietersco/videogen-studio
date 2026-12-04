@@ -17,6 +17,7 @@ import { providerRegistry } from './providers/registry'
 import type { LLMProvider, ProviderId } from './providers/types'
 import { DEFAULT_MEDIA, DEFAULT_SETTINGS, type KeyId, type Settings } from './settings'
 import { PROVIDER_CAPABILITIES, type ProviderRole } from '@shared/providerRoles'
+import { CHAT_MODEL_DEFAULTS } from '@shared/roleModels'
 import { AssetLibrary } from './assets/library'
 import { registerAssetIpc, registerAssetScheme } from './assets/ipc'
 import { BrandStore } from './brand/store'
@@ -146,7 +147,7 @@ const footage = new FootageService({
   providers: () => (['openai', 'anthropic', 'gemini', 'deepseek'] as const).filter((id) => providerRegistry.hasKey(id)).map((id) => providerRegistry.get(id)),
   visionProvider: () => providerRegistry.forRole('image-process') ?? providerRegistry.active(),
   whisperKey: () => (providerRegistry.roleEnabled('openai', 'audio-process') ? keyOf('openai') : ''),
-  chatModel: () => effective.models[effective.provider] || ({ openai: 'gpt-6-luna', anthropic: 'claude-sonnet-5-5', gemini: 'gemini-3.8-flash', deepseek: 'deepseek-flash' } as Record<string, string>)[effective.provider],
+  chatModel: () => effective.models[effective.provider] || CHAT_MODEL_DEFAULTS[effective.provider],
   emit: (e) => emit('footage:event', e),
   aiReady: () => (mode === 'plan' ? (planEnt()?.clipsPerVideo ?? 0) > 0 : keyOf('gemini').length > 0),
   makeClip: async (prompt, aspect, sec) => {

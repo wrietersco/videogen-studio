@@ -1,5 +1,6 @@
 import { meter } from '../usage/meter'
 import { route } from '../license/route'
+import { VIDEO_MODEL_DEFAULT } from '@shared/roleModels'
 
 /**
  * Gemini Omni Flash video clips — the Gemini API's only video model since
@@ -11,7 +12,7 @@ import { route } from '../license/route'
  */
 
 const API = 'https://generativelanguage.googleapis.com/v1beta'
-export const GEMINI_VIDEO_MODEL = 'gemini-omni-1.1-flash'
+export const GEMINI_VIDEO_MODEL = VIDEO_MODEL_DEFAULT
 export const OMNI_TOKENS_PER_SEC = 5792
 /** typical clip length when the response doesn't say (used for estimates only) */
 const TYPICAL_SEC = 8

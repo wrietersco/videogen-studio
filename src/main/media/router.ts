@@ -9,7 +9,7 @@ import { orientationOf, type AssetLibrary } from '../assets/library'
 import { joinClips, lastFrame, probe, videoPoster } from '../assets/probe'
 import type { LLMProvider, ProviderId, SpeechProvider, VoiceCache } from '../providers/types'
 import { ElevenLabsClient, ELEVEN_VOICES } from '../providers/elevenlabs'
-import { GeminiVideoClient, GEMINI_VIDEO_MODEL } from '../providers/geminiVideo'
+import { GeminiVideoClient } from '../providers/geminiVideo'
 import { VOICES } from '../audio/voice'
 import { beatGrid } from '../audio/score'
 import { musicBrief } from '../audio/cue'
@@ -18,6 +18,7 @@ import type { KeyId, Settings } from '../settings'
 import { platePrompt } from '../director/plates'
 import { downloadStock, searchStock, stockQuery } from './stock'
 import type { ProviderRole } from '@shared/providerRoles'
+import { IMAGE_MODEL_DEFAULTS, VOICE_MODEL_DEFAULTS, clipModelFor } from '@shared/roleModels'
 
 /**
  * Media router — the one place that decides where each asset comes from:
@@ -63,7 +64,7 @@ export interface PaintResult {
   reused: boolean
 }
 
-const IMAGE_DEFAULT: Record<string, string> = { openai: 'gpt-image-2.5-sunburst', gemini: 'gemini-3.1-flash-image' }
+const IMAGE_DEFAULT = IMAGE_MODEL_DEFAULTS
 const GEMINI_VOICES = ['Charon', 'Kore', 'Puck', 'Fenrir', 'Aoede', 'Leda', 'Orus', 'Zephyr'] as const
 
 function split(v: string): [string, string | undefined] {
@@ -387,7 +388,7 @@ export class MediaRouter {
     if (pick === 'openai' || pick === 'gemini') {
       const llm = this.d.provider(pick)
       if (!llm.tts) return null
-      const m = model ?? (pick === 'openai' ? 'gpt-4o-mini-tts' : 'gemini-2.5-flash-preview-tts')
+      const m = model ?? VOICE_MODEL_DEFAULTS[pick]
       return {
         id: pick,
         label: llm.label,
@@ -692,8 +693,7 @@ export class MediaRouter {
 
   /** the clip model Settings → Media points at (Gemini Omni Flash is the only generator today) */
   private clipModel(): string {
-    const [p, model] = split(this.d.settings().media.video || 'stock')
-    return p === 'gemini' && model ? model : GEMINI_VIDEO_MODEL
+    return clipModelFor(this.d.settings().media)
   }
 
   // ---------------- stock prefetch (on-the-go downloads) ----------------

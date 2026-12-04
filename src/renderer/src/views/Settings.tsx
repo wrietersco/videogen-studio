@@ -7,6 +7,7 @@ import Updater from '../components/Updater'
 import AgentAccess from '../components/AgentAccess'
 import { BrandKitSettings } from '../components/BrandKit'
 import { PlanPanel, seesInternals, useAccount } from '../components/Account'
+import { CHAT_MODEL_DEFAULTS, roleModel, type RoleModel } from '@shared/roleModels'
 import { PLAN_IDS, DEFAULT_POLICY } from '@shared/plans'
 
 /**
@@ -53,8 +54,6 @@ const MEDIA_KINDS: Array<{ kind: keyof MediaSettings; icon: string; title: strin
 type Option = { value: string; label: string; typical: string; cost: number; speed: number; quality: number; tags: string[]; note?: string; needs?: KeyId }
 
 /** the model that would run each generation job, per provider */
-const IMAGE_MODEL_DEFAULTS: Record<string, string> = { openai: 'gpt-image-2.5-sunburst', gemini: 'gemini-3.1-flash-image' }
-const VOICE_MODEL_DEFAULTS: Record<string, string> = { openai: 'gpt-4o-mini-tts', gemini: 'gemini-2.5-flash-preview-tts' }
 /** who-does-what matrix: roles are rows, these providers are columns */
 const ROLE_PROVIDERS: ProviderId[] = ['openai', 'anthropic', 'gemini', 'deepseek']
 const MATRIX_GRID = 'grid-cols-[150px_repeat(4,minmax(160px,1fr))]'
@@ -150,22 +149,12 @@ export default function Settings() {
   }
 
   if (!settings) return null
-  const defaultModel: Record<string, string> = { openai: 'gpt-6-luna', anthropic: 'claude-sonnet-5-5', gemini: 'gemini-3.8-flash', deepseek: 'deepseek-flash' }
   // who does what: in exclusive mode a role belongs to exactly one provider, so render the enforced view
   const exclusive = settings.roleMode === 'exclusive'
   const roleOrder = [...new Set([settings.provider, ...ROLE_PRIORITY])].filter((p) => p !== 'mock')
   const viewRoles = exclusive ? enforceExclusive(settings.roles ?? {}, roleOrder) : settings.roles ?? {}
   const roleOwner = exclusive ? roleOwners(viewRoles, roleOrder) : null
-  const modelForRole = (pid: ProviderId, role: ProviderRole): string => {
-    if (role === 'image-gen') return settings.models[`${pid}-image`] || IMAGE_MODEL_DEFAULTS[pid] || ''
-    if (role === 'video-gen') return 'gemini-omni-1.1-flash'
-    if (role === 'audio-gen') return VOICE_MODEL_DEFAULTS[pid] ?? ''
-    if (role === 'audio-process') return pid === 'openai' ? 'whisper-1' : ''
-    const chat = settings.models[pid] || defaultModel[pid] || ''
-    // DeepSeek V4 Pro cannot see: looking at pictures and frames rides on Flash
-    if (pid === 'deepseek' && chat === 'deepseek-v4-pro' && (role === 'image-process' || role === 'video-process')) return 'deepseek-flash'
-    return chat
-  }
+  const modelForRole = (pid: ProviderId, role: ProviderRole): RoleModel => roleModel(pid, role, settings)
   /** tick/unset one role; in exclusive mode a new owner takes the job away from everyone else */
   const assignRole = (pid: ProviderId, role: ProviderRole, add: boolean) => {
     const next: Partial<Record<ProviderId, ProviderRole[]>> = { ...viewRoles }
@@ -338,15 +327,15 @@ export default function Settings() {
             <details className="group mt-4">
               <summary className="cursor-pointer select-none text-sm font-bold text-grape">
                 <span className="text-ink/70">Model: </span>
-                {(models[settings.provider] ?? []).find((m) => m.id === (settings.models[settings.provider] || defaultModel[settings.provider]))?.label ??
+                {(models[settings.provider] ?? []).find((m) => m.id === (settings.models[settings.provider] || CHAT_MODEL_DEFAULTS[settings.provider]))?.label ??
                   settings.models[settings.provider] ??
-                  defaultModel[settings.provider]}
+                  CHAT_MODEL_DEFAULTS[settings.provider]}
                 <span className="ml-2 text-xs font-semibold group-open:hidden">▾ change (the default is a great pick)</span>
               </summary>
               <div className="mb-1.5 mt-3 text-[11px] font-bold text-ink/55">Cheapest first → most expensive last</div>
               <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
                 {(models[settings.provider] ?? []).map((m) => {
-                  const sel = (settings.models[settings.provider] || defaultModel[settings.provider]) === m.id
+                  const sel = (settings.models[settings.provider] || CHAT_MODEL_DEFAULTS[settings.provider]) === m.id
                   return (
                     <button
                       key={m.id}
@@ -456,7 +445,7 @@ export default function Settings() {
                       const owner = roleOwner?.get(role)
                       const takenElsewhere = exclusive && Boolean(owner) && owner !== pid
                       const ticked = (viewRoles[pid] ?? []).includes(role)
-                      const model = modelForRole(pid, role)
+                      const { model, blind, overriddenBy } = modelForRole(pid, role)
                       return (
                         <div key={pid} className="border-l border-ink/10 px-3 py-1.5">
                           {!ok ? (
@@ -482,7 +471,12 @@ export default function Settings() {
                                 {takenElsewhere ? (
                                   <span className="text-[10px] font-bold text-grape">→ {providers.find((x) => x.id === owner)?.label ?? owner}</span>
                                 ) : (
-                                  model && <span className="text-[10px] font-semibold text-ink/45">{model}</span>
+                                  model && (
+                                    <span className="text-[10px] font-semibold text-ink/45" title={blind ? `${model} cannot look at pictures, so this job would fail — pick DeepSeek Flash as the brain model` : overriddenBy ? `The engine you picked below sends this job to ${overriddenBy}` : undefined}>
+                                      {overriddenBy ? `runs on ${overriddenBy} (set below)` : model}
+                                      {blind ? ' ⚠ can’t see' : ''}
+                                    </span>
+                                  )
                                 )}
                               </span>
                             </label>

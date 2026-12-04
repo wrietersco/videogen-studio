@@ -10,6 +10,7 @@ import type {
 } from './types'
 import { ProviderError } from './types'
 import { meter } from '../usage/meter'
+import { IMAGE_MODEL_DEFAULTS, VOICE_MODEL_DEFAULTS } from '@shared/roleModels'
 import { route } from '../license/route'
 
 /**
@@ -23,7 +24,7 @@ type KeyFn = () => string
 
 const DEFAULT_MODEL = 'gemini-3.8-flash'
 // gemini-2.5-flash-image was shut down 2026-10-02
-const DEFAULT_IMAGE_MODEL = 'gemini-3.1-flash-image'
+const DEFAULT_IMAGE_MODEL = IMAGE_MODEL_DEFAULTS.gemini
 
 type InteractionAudio = {
   steps?: Array<{ type?: string; content?: Array<{ type?: string; data?: string; mime_type?: string }> }>
@@ -172,7 +173,7 @@ export class GeminiProvider implements LLMProvider {
    * plain speech is better than a narrator who reads the direction out.
    */
   async tts(req: TTSRequest): Promise<TTSResult> {
-    const model = req.model ?? 'gemini-2.5-flash-preview-tts'
+    const model = req.model ?? VOICE_MODEL_DEFAULTS.gemini
     if (/^gemini-3\.\d+.*-tts/.test(model)) {
       try {
         return await this.ttsInteractions(req, model)
