@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VideoGen Studio: type it, get a video</title>
+<meta name="description" content="A Windows app that turns a few lines of text into an editable video for TikTok, Shorts, Reels and YouTube. Unlimited code-made videos on the free plan.">
+<link rel="canonical" href="https://videogen.snapkodex.com/">
+<link rel="icon" href="/media/icon.png">
+<meta property="og:title" content="VideoGen Studio">
+<meta property="og:description" content="Type a few lines, get an editable video. A Windows app.">
+<meta property="og:image" content="https://videogen.snapkodex.com/media/titanic.jpg">
+<link rel="preload" href="/fonts/BarlowCondensed-ExtraBold.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Barlow;src:url(/fonts/BarlowCondensed-ExtraBold.woff2) format("woff2");font-weight:800;font-display:swap}
+@font-face{font-family:Inter;src:url(/fonts/Inter-Var.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{--paper:#f7f4fe;--ink:#1c1233;--soft:#564a75;--grape:#6d28d9;--sun:#ffc531;--night:#130d26;--line:#ded5f5}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--paper);color:var(--ink);font:400 17px/1.6 Inter,"Segoe UI",system-ui,sans-serif}
+a{color:var(--grape)}
+:focus-visible{outline:3px solid var(--grape);outline-offset:3px}
+.wrap{width:min(1120px,100% - 40px);margin-inline:auto}
+h1,h2,h3{font-family:Barlow,"Arial Narrow",sans-serif;font-weight:800;line-height:.98;letter-spacing:.002em;text-wrap:balance}
+h1{font-size:clamp(56px,9vw,118px)}
+h2{font-size:clamp(40px,5.4vw,68px);margin-bottom:18px}
+h3{font-size:30px;margin-bottom:6px}
+p{max-width:62ch}
+
+header{display:flex;align-items:center;gap:24px;padding:18px 0}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;color:var(--ink);text-decoration:none;margin-right:auto}
+.brand img{width:34px;height:34px}
+header nav{display:flex;gap:22px}
+header nav a{color:var(--ink);text-decoration:none;font-weight:500}
+
+.hero{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:56px;align-items:center;padding:40px 0 88px}
+.lead{font-size:20px;color:var(--soft);margin:24px 0 32px;max-width:44ch}
+.btn{display:inline-block;background:var(--sun);color:var(--ink);font-weight:700;text-decoration:none;padding:16px 28px;border-radius:14px;box-shadow:0 4px 0 #c99400}
+.btn:active{transform:translateY(3px);box-shadow:0 1px 0 #c99400}
+.note{font-size:14px;color:var(--soft);margin-top:16px}
+
+.player{background:var(--night);border-radius:26px;padding:10px}
+.screen{position:relative;aspect-ratio:9/16;border-radius:18px;overflow:hidden;background:#000}
+.screen video{width:100%;height:100%;object-fit:cover;display:block}
+.sound{position:absolute;right:10px;bottom:10px;background:rgba(19,13,38,.85);color:#fff;border:0;border-radius:999px;padding:8px 14px;font:600 13px Inter,sans-serif;cursor:pointer}
+.picks{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+.picks button{background:transparent;color:#cfc4ee;border:1px solid #3b2d66;border-radius:12px;padding:10px;font:600 14px Inter,sans-serif;cursor:pointer}
+.picks button[aria-pressed=true]{background:#fff;color:var(--ink);border-color:#fff}
+
+section{padding:80px 0}
+.ways{border-top:2px solid var(--ink);margin-top:36px}
+.way{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:28px;padding:30px 0;border-bottom:1px solid var(--line)}
+.way p{color:var(--soft)}
+
+.night{background:var(--night);color:#fff}
+.night p{color:#cfc4ee}
+.night video{width:100%;display:block;aspect-ratio:16/9;border-radius:18px;margin-top:36px;background:#000}
+
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px;margin-top:36px}
+.facts p{color:var(--soft)}
+
+.scroll{overflow-x:auto;margin-top:32px}
+table{width:100%;min-width:620px;border-collapse:collapse;background:#fff;border-radius:18px;overflow:hidden}
+th,td{padding:14px 18px;text-align:left;border-bottom:1px solid var(--line)}
+thead th{font:800 30px/1 Barlow,sans-serif;background:var(--ink);color:#fff;vertical-align:bottom}
+thead th span{display:block;font:500 14px/1.4 Inter,sans-serif;color:#cfc4ee;margin-top:6px}
+tbody th{font-weight:500;color:var(--soft)}
+
+ol{margin:28px 0 36px 22px;max-width:62ch}
+li{margin-bottom:10px;padding-left:6px}
+footer{border-top:1px solid var(--line);padding:30px 0 40px;font-size:14px;color:var(--soft)}
+
+@media(max-width:820px){
+  .hero{grid-template-columns:1fr;gap:40px;padding:24px 0 56px}
+  .player{width:min(340px,100%);margin-inline:auto}
+  .way,.facts{grid-template-columns:1fr;gap:10px}
+  .facts{gap:28px}
+  header nav{display:none}
+  section{padding:56px 0}
+  table{min-width:0;font-size:12px}
+  th,td{padding:12px 4px}
+  thead th{font-size:22px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<header class="wrap">
+  <a class="brand" href="/"><img src="/media/icon.png" alt="">VideoGen Studio</a>
+  <nav>
+    <a href="#make">What it makes</a>
+    <a href="#plans">Plans</a>
+    <a href="#install">Install</a>
+  </nav>
+</header>
+
+<main>
+<div class="wrap hero">
+  <div>
+    <h1>Type it.<br>Get a video.</h1>
+    <p class="lead">VideoGen Studio turns a few lines of text into a finished video for TikTok, Shorts, Reels or YouTube. Then you change any part of it.</p>
+    <a class="btn dl" href="https://github.com/wrietersco/videogen-studio/releases/latest">Download for Windows</a>
+    <p class="note">Free to start. Windows 10 or 11, 64-bit.</p>
+  </div>
+  <div class="player">
+    <div class="screen">
+      <video id="hero" src="/media/titanic.mp4" poster="/media/titanic.jpg" autoplay muted loop playsinline aria-label="Sample video made with VideoGen Studio"></video>
+      <button class="sound" id="sound" type="button">Turn sound on</button>
+    </div>
+    <div class="picks" role="group" aria-label="Sample videos">
+      <button type="button" data-v="titanic" aria-pressed="true">Titanic</button>
+      <button type="button" data-v="apollo" aria-pressed="false">Apollo 13</button>
+    </div>
+  </div>
+</div>
+
+<section id="make" class="wrap">
+  <h2>Four ways to make a video</h2>
+  <div class="ways">
+    <div class="way"><h3>Create from text</h3><p>Describe the video in your own words. You get scenes, headlines, motion and, with AI, painted pictures, voice and music.</p></div>
+    <div class="way"><h3>Record an app</h3><p>Give it a web address and the steps to show. It operates the site, records the screen and narrates a walkthrough.</p></div>
+    <div class="way"><h3>Market my business</h3><p>Point it at your business. It drafts ideas and turns the one you pick into a promo film that you can revise.</p></div>
+    <div class="way"><h3>Edit your footage</h3><p>Add folders of your own clips and say what you want. It finds the good parts and cuts them together.</p></div>
+  </div>
+</section>
+
+<section class="night">
+  <div class="wrap">
+    <h2>Wide or tall</h2>
+    <p>Make the same idea as a vertical short or a 16:9 video. This one is an animated city waking up.</p>
+    <video src="/media/city.mp4" poster="/media/city.jpg" controls preload="none" playsinline></video>
+  </div>
+</section>
+
+<section class="wrap">
+  <h2>Made on your computer, yours to change</h2>
+  <div class="facts">
+    <div><h3>Edit, don't start over</h3><p>Rewrite a line, redo one scene or ask for a change in plain words. The rest stays as it was.</p></div>
+    <div><h3>Free videos, no limit</h3><p>Videos built from code and templates render on your PC without any AI call. Every plan includes as many as you want.</p></div>
+    <div><h3>Works with your AI assistant</h3><p>Turn on agent access and Claude, ChatGPT desktop, Cursor and others can use the app for you, while you watch.</p></div>
+  </div>
+</section>
+
+<section id="plans" class="wrap">
+  <h2>Plans</h2>
+  <p>The limits below count AI videos only. Prices are in US dollars per month.</p>
+  <div class="scroll">
+    <table>
+      <thead><tr>
+        <td style="background:var(--ink)"></td>
+        <th scope="col">Free<span data-p="free.priceUsdMonthly">$0</span></th>
+        <th scope="col">Plus<span data-p="plus.priceUsdMonthly">$19</span></th>
+        <th scope="col">Pro<span data-p="pro.priceUsdMonthly">$59</span></th>
+        <th scope="col">Ultra<span data-p="ultra.priceUsdMonthly">$149</span></th>
+      </tr></thead>
+      <tbody>
+        <tr><th scope="row">AI videos a month</th><td data-p="free.aiVideosPerMonth">3</td><td data-p="plus.aiVideosPerMonth">10</td><td data-p="pro.aiVideosPerMonth">15</td><td data-p="ultra.aiVideosPerMonth">27</td></tr>
+        <tr><th scope="row">Longest AI video, seconds</th><td data-p="free.maxVideoSeconds">60</td><td data-p="plus.maxVideoSeconds">90</td><td data-p="pro.maxVideoSeconds">120</td><td data-p="ultra.maxVideoSeconds">180</td></tr>
+        <tr><th scope="row">AI-animated clips per video</th><td data-p="free.clipsPerVideo">0</td><td data-p="plus.clipsPerVideo">1</td><td data-p="pro.clipsPerVideo">2</td><td data-p="ultra.clipsPerVideo">3</td></tr>
+        <tr><th scope="row">Code-made videos</th><td>Unlimited</td><td>Unlimited</td><td>Unlimited</td><td>Unlimited</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">Start on Free. To move up, send an upgrade request from inside the app.</p>
+</section>
+
+<section id="install" class="wrap">
+  <h2>Install it</h2>
+  <ol>
+    <li>Download the installer and open it.</li>
+    <li>If Windows says "Windows protected your PC", choose <b>More info</b>, then <b>Run anyway</b>. The installer is not code-signed yet.</li>
+    <li>On first run the app downloads its video renderer, about 150 MB, once.</li>
+    <li>Create a free account and confirm your email to use AI videos.</li>
+  </ol>
+  <a class="btn dl" href="https://github.com/wrietersco/videogen-studio/releases/latest">Download for Windows</a>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">VideoGen Studio by SnapKodex. Questions: <a href="mailto:hello@snapkodex.com">hello@snapkodex.com</a></div>
+</footer>
+
+<script>
+const v = document.getElementById('hero'), sound = document.getElementById('sound')
+sound.onclick = () => { v.muted = !v.muted; sound.textContent = v.muted ? 'Turn sound on' : 'Turn sound off'; v.play() }
+document.querySelectorAll('.picks button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.picks button').forEach(x => x.setAttribute('aria-pressed', x === b))
+  v.poster = `/media/${b.dataset.v}.jpg`
+  v.src = `/media/${b.dataset.v}.mp4`
+  v.play()
+})
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) { v.autoplay = false; v.pause(); v.controls = true; sound.hidden = true }
+
+// link straight to the newest installer; the releases page stays as the fallback
+fetch('https://api.github.com/repos/wrietersco/videogen-studio/releases/latest')
+  .then(r => r.json())
+  .then(r => {
+    const exe = r.assets.find(a => a.name.endsWith('.exe'))
+    document.querySelectorAll('.dl').forEach(a => a.href = exe.browser_download_url)
+  })
+  .catch(() => {})
+
+// the superadmin can change plan numbers, so show the live ones
+fetch('/v1/plans')
+  .then(r => r.json())
+  .then(({ plans }) => document.querySelectorAll('[data-p]').forEach(el => {
+    const [id, key] = el.dataset.p.split('.')
+    const n = plans[id][key]
+    el.textContent = key === 'priceUsdMonthly' ? '$' + n : n === null ? 'Unlimited' : n
+  }))
+  .catch(() => {})
+</script>
+</body>
+</html>

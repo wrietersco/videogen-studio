@@ -9,8 +9,7 @@
     {
       "site": "videogen-studio",
       "public": "public",
-      "redirects": [{ "source": "/", "destination": "https://github.com/wrietersco/videogen-studio/releases/latest", "type": 302 }],
-      "rewrites": [{ "source": "/signin", "run": { "serviceId": "videogen-license-server", "region": "us-central1" } }, { "source": "/signin/**", "run": { "serviceId": "videogen-license-server", "region": "us-central1" } }, { "source": "/console/config.json", "run": { "serviceId": "videogen-license-server", "region": "us-central1" } }]
+      "rewrites": [{ "source": "/v1/plans", "run": { "serviceId": "videogen-license-server", "region": "us-central1" } }, { "source": "/signin", "run": { "serviceId": "videogen-license-server", "region": "us-central1" } }, { "source": "/signin/**", "run": { "serviceId": "videogen-license-server", "region": "us-central1" } }, { "source": "/console/config.json", "run": { "serviceId": "videogen-license-server", "region": "us-central1" } }]
     }
   ]
 }
