@@ -9,7 +9,7 @@
 <link rel="icon" href="/media/icon.svg" type="image/svg+xml">
 <meta property="og:title" content="VideoGen Studio">
 <meta property="og:description" content="Type a few lines, get an editable video. A Windows app by Snap Kodex.">
-<meta property="og:image" content="https://videogen.snapkodex.com/media/titanic.jpg">
+<meta property="og:image" content="https://videogen.snapkodex.com/media/ratq.jpg">
 <link rel="preload" href="/fonts/space-grotesk-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <script>try{if(localStorage.theme==='light')document.documentElement.dataset.theme='light'}catch(e){}</script>
 <style>
@@ -60,8 +60,9 @@ nav a:hover{color:var(--text)}
 .player{background:var(--card);border:1px solid var(--line);border-radius:32px;padding:12px;box-shadow:0 32px 80px rgba(6,7,10,.45),0 0 60px rgba(171,84,236,.2)}
 .screen{position:relative;aspect-ratio:9/16;border-radius:22px;overflow:hidden;background:#000}
 .screen video{width:100%;height:100%;object-fit:cover;display:block}
+.credit{font-size:13px;color:var(--muted);text-align:center;margin:12px 6px 4px;line-height:1.5}
 .sound{position:absolute;right:10px;bottom:10px;background:rgba(6,7,10,.8);color:#fff;border:1px solid rgba(255,255,255,.15);border-radius:999px;padding:7px 14px;font:600 13px Plex,sans-serif;cursor:pointer}
-.picks{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.picks{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:12px}
 .picks button{background:transparent;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:9px;font:600 14px Plex,sans-serif;cursor:pointer}
 .picks button[aria-pressed=true]{background:var(--grad);color:#0b0d12;border-color:transparent}
 
@@ -79,7 +80,6 @@ section.block{padding-top:104px}
 .card p{color:var(--muted);font-size:16px}
 .tile{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;margin-bottom:18px;background:rgba(53,212,234,.1);border:1px solid rgba(53,212,234,.25);color:var(--cyan)}
 .tile svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.wide video{width:100%;display:block;aspect-ratio:16/9;border-radius:32px;margin-top:40px;background:#000;border:1px solid var(--line)}
 
 .scroll{overflow-x:auto;margin-top:36px;background:var(--card);border:1px solid var(--line);border-radius:24px}
 table{width:100%;min-width:640px;border-collapse:collapse}
@@ -144,13 +144,15 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 32px;justify-content:space-bet
   </div>
   <div class="player">
     <div class="screen">
-      <video id="hero" src="/media/titanic.mp4" poster="/media/titanic.jpg" autoplay muted loop playsinline aria-label="Sample video made with VideoGen Studio"></video>
+      <video id="hero" src="/media/ratq.mp4" poster="/media/ratq.jpg" autoplay muted loop playsinline aria-label="Taaweel explainer video, narrated with VideoGen Studio"></video>
       <button class="sound" id="sound" type="button">Turn sound on</button>
     </div>
     <div class="picks" role="group" aria-label="Sample videos">
-      <button type="button" data-v="titanic" aria-pressed="true">Titanic</button>
-      <button type="button" data-v="apollo" aria-pressed="false">Apollo 13</button>
+      <button type="button" data-v="ratq" aria-pressed="true">Ratq, fatq</button>
+      <button type="button" data-v="sixdays" aria-pressed="false">Six days</button>
+      <button type="button" data-v="dukhan" aria-pressed="false">Smoke</button>
     </div>
+    <p class="credit">Explainers from <a href="https://taaweel.snapkodex.com/insights">Taaweel Insights</a>, narrated with VideoGen Studio.</p>
   </div>
 </div>
 
@@ -160,13 +162,6 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 32px;justify-content:space-bet
   <div class="kicker">Capabilities</div>
   <h2>Four ways to make a video</h2>
   <div class="grid four"><article class="card"><div class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.5L16 4.5 19.5 8 8.5 19z"/><path d="M13.5 7l3.5 3.5"/></svg></div><h3>Create from text</h3><p>Describe the video in your own words. You get scenes, headlines, motion and, with AI, painted pictures, voice and music.</p></article><article class="card"><div class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2.5"/><path d="M8 21h8M12 17v4"/><circle cx="12" cy="10.5" r="2.5"/></svg></div><h3>Record an app</h3><p>Give it a web address and the steps to show. It operates the site, records the screen and narrates a walkthrough.</p></article><article class="card"><div class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3l8 5V5L7 10z"/><path d="M18 9a4 4 0 0 1 0 6"/></svg></div><h3>Market my business</h3><p>Point it at your business. It drafts ideas and turns the one you pick into a promo film that you can revise.</p></article><article class="card"><div class="tile"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="2.6"/><circle cx="6" cy="17" r="2.6"/><path d="M8.2 8.6 20 17M8.2 15.4 20 7"/></svg></div><h3>Edit your footage</h3><p>Add folders of your own clips and say what you want. It finds the good parts and cuts them together.</p></article></div>
-</section>
-
-<section class="block wrap wide">
-  <div class="kicker">Formats</div>
-  <h2>Wide or tall</h2>
-  <p class="intro">Make a vertical short or a 16:9 video. This one is an animated city waking up.</p>
-  <video src="/media/city.mp4" poster="/media/city.jpg" controls preload="none" playsinline></video>
 </section>
 
 <section class="block wrap">
