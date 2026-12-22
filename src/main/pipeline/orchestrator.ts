@@ -106,6 +106,13 @@ export async function motionCloseups(first: Buffer, last: Buffer): Promise<{ cha
   return { changedPercent, crops }
 }
 
+/** Compare all three review frames so a looping action is not mistaken for a still. */
+export async function strongestMotion(frames: Buffer[]): Promise<{ pair: number[]; result: NonNullable<Awaited<ReturnType<typeof motionCloseups>>> } | undefined> {
+  if (frames.length !== 3) return undefined
+  const candidates = await Promise.all([[0, 1], [1, 2], [0, 2]].map(async ([a, b]) => ({ pair: [a + 4, b + 4], result: await motionCloseups(frames[a], frames[b]) })))
+  return candidates.filter((c): c is { pair: number[]; result: NonNullable<typeof c.result> } => Boolean(c.result)).sort((a, b) => b.result.changedPercent - a.result.changedPercent)[0]
+}
+
 /** salvage the audio layer (clips + caption cues) embedded in an old composition */
 export function extractAudioLayer(html: string): AudioLayer {
   if (!html) return { clips: [], captions: [] }
@@ -868,11 +875,16 @@ export class Orchestrator {
           const afterImages = await Promise.all(frames.map(f => sharp(readFileSync(f)).resize({ width: 720 }).jpeg({ quality: 80 }).toBuffer()))
           previousFrame = afterImages[1]
           let motion: Awaited<ReturnType<typeof motionCloseups>>
-          try { motion = await motionCloseups(readFileSync(frames[0]), readFileSync(frames[2])) } catch { motion = undefined }
+          let motionPair = [4, 6]
+          try {
+            const bestMotion = await strongestMotion(frames.map(f => readFileSync(f)))
+            motion = bestMotion?.result
+            if (bestMotion) motionPair = bestMotion.pair
+          } catch { motion = undefined }
           const closeupStart = 7 + (continuityFrame ? 1 : 0)
           const motionEvidence = motion ? (motion.crops.length
-            ? `Measured: ${motion.changedPercent}% of the candidate frame changes between images 4 and 6. Images ${closeupStart} and ${closeupStart + 1} are enlarged close-ups of the region that changed most, at the early and late times. Small changes such as lights switching off, shutters moving or vehicles travelling are real animation: inspect the close-ups before concluding the candidate is static, and never call the frames unchanged when this measured change is present.`
-            : `Measured: only ${motion.changedPercent}% of the candidate frame changes between images 4 and 6.`) : undefined
+            ? `Measured: ${motion.changedPercent}% of the candidate frame changes between images ${motionPair[0]} and ${motionPair[1]}. Images ${closeupStart} and ${closeupStart + 1} are enlarged close-ups of the region that changed most at those two times. Small changes such as lights switching off, shutters moving or vehicles travelling are real animation: inspect the close-ups before concluding the candidate is static, and never call the frames unchanged when this measured change is present.`
+            : `Measured: only ${motion.changedPercent}% of the candidate frame changes between images ${motionPair[0]} and ${motionPair[1]}.`) : undefined
           emit({ stage: 'custom', status: 'attempt', sceneIndex: index, attempt, phase: 'reviewing' })
           if (vision.id === 'mock') {
             // no visual reviewer on this run (programmatic with a code model only):

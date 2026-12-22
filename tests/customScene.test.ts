@@ -6,7 +6,7 @@ import { Planner } from '../src/main/pipeline/planner'
 import { compose } from '../src/main/composer'
 import { resolve } from 'node:path'
 import type { LLMProvider } from '../src/main/providers/types'
-import { Orchestrator, extractAudioLayer, isBlankReviewFrame, isIsometricOnlyBrief, isometricReviewProblem, canReuseNarrationTiming } from '../src/main/pipeline/orchestrator'
+import { Orchestrator, extractAudioLayer, isBlankReviewFrame, isIsometricOnlyBrief, isometricReviewProblem, canReuseNarrationTiming, strongestMotion } from '../src/main/pipeline/orchestrator'
 import { ProjectStore } from '../src/main/store/projectStore'
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -16,6 +16,18 @@ import sharp from 'sharp'
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#123456"/><g id="motion1"><circle cx="50" cy="50" r="20" fill="#fff"/></g></svg>'
 
 describe('custom scene authoring', () => {
+  it('finds motion in the middle when an animation returns to its starting frame', async () => {
+    const frame = (color: string) => sharp({ create: { width: 90, height: 90, channels: 3, background: color } }).png().toBuffer()
+    const still = await frame('#222222')
+    const middle = await frame('#eeeeee')
+    const motion = await strongestMotion([still, middle, still])
+    expect(motion?.result.changedPercent).toBeGreaterThan(90)
+    expect(motion?.pair).toEqual([4, 5])
+    expect(motion?.result.crops).toHaveLength(2)
+    const unchanged = await strongestMotion([still, still, still])
+    expect(unchanged?.result.changedPercent).toBe(0)
+    expect(unchanged?.result.crops).toHaveLength(0)
+  })
   it('resumes existing isometric scene files without requiring a reviewer or making model calls', async () => {
     const spec = await new Planner(new MockProvider()).plan({ userPrompt: 'isometric factory', platform: 'tiktok' })
     const store = new ProjectStore(mkdtempSync(join(tmpdir(), 'isometric-existing-review-')))
