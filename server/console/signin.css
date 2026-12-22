@@ -1,20 +1,20 @@
-:root { --paper: #fff8ef; --ink: #2b1d4e; --dim: rgba(43, 29, 78, 0.62); --grape: #7c3aed; --berry: #ff4f9a; --coral: #f0543c; }
+@font-face{font-family:Grotesk;src:url(/fonts/space-grotesk-latin-600-normal.woff2) format("woff2");font-weight:600;font-display:swap}
+@font-face{font-family:Plex;src:url(/fonts/ibm-plex-sans-latin-400-normal.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:Plex;src:url(/fonts/ibm-plex-sans-latin-600-normal.woff2) format("woff2");font-weight:600;font-display:swap}
+:root { color-scheme: dark; --bg: #06070a; --text: #eef2ff; --muted: #b4bcd4; --line: rgba(255,255,255,.1); --coral: #ff7a6b; }
 * { box-sizing: border-box; }
 body {
-  margin: 0; min-height: 100vh; display: grid; place-items: center; color: var(--ink);
-  font: 15px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
-  background:
-    radial-gradient(600px 300px at 0% 0%, rgba(255, 197, 49, 0.22), transparent 70%),
-    radial-gradient(700px 360px at 100% 0%, rgba(255, 79, 154, 0.16), transparent 70%),
-    radial-gradient(800px 400px at 50% 110%, rgba(124, 58, 237, 0.14), transparent 70%),
-    var(--paper);
+  margin: 0; min-height: 100vh; display: grid; place-items: center; color: var(--text);
+  font: 15px/1.6 Plex, "Segoe UI", sans-serif;
+  background: linear-gradient(180deg, rgba(6,7,10,.5), rgba(6,7,10,.7)), url(/media/aurora.webp) center/cover fixed, var(--bg);
 }
-main { width: min(420px, calc(100vw - 32px)); padding: 36px 32px; border-radius: 24px; background: #fff; border: 2px solid rgba(43, 29, 78, 0.08); box-shadow: 0 24px 60px -24px rgba(124, 58, 237, 0.35); text-align: center; }
-.logo { width: 56px; height: 56px; margin: 0 auto 14px; border-radius: 16px; display: grid; place-items: center; font-size: 28px; background: linear-gradient(135deg, var(--grape), var(--berry), #ffc531); }
-h1 { margin: 0 0 8px; font-size: 22px; font-weight: 900; letter-spacing: -0.02em; }
-p { margin: 0 0 22px; color: var(--dim); }
+main { width: min(420px, calc(100vw - 32px)); padding: 40px 32px; border-radius: 28px; background: rgba(12,16,28,.78); border: 1px solid var(--line); backdrop-filter: blur(14px); box-shadow: 0 32px 80px rgba(0,0,0,.5), 0 0 60px rgba(171,84,236,.2); text-align: center; }
+.logo { display: block; width: 68px; height: 68px; margin: 0 auto 18px; }
+h1 { margin: 0 0 8px; font: 600 24px/1.25 Grotesk, "Segoe UI", sans-serif; letter-spacing: -.02em; }
+p { margin: 0 0 24px; color: var(--muted); }
 p.error { color: var(--coral); font-weight: 600; }
-button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 13px 16px; border-radius: 14px; border: 2px solid rgba(43, 29, 78, 0.12); background: #fff; color: var(--ink); font: inherit; font-weight: 800; cursor: pointer; transition: transform .15s, border-color .15s; }
-button:hover { border-color: var(--grape); transform: translateY(-1px); }
-button:disabled { opacity: 0.55; cursor: default; transform: none; }
-svg { width: 20px; height: 20px; }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 13px 16px; border-radius: 999px; border: 0; background: linear-gradient(120deg, #35d4ea 0%, #6ec6ea 35%, #ab54ec 100%); color: #0b0d12; font: inherit; font-weight: 600; cursor: pointer; box-shadow: 0 0 40px rgba(53,212,234,.28); transition: filter .15s; }
+button:hover { filter: brightness(1.08); }
+button:focus-visible { outline: 2px solid #35d4ea; outline-offset: 3px; }
+button:disabled { opacity: .55; cursor: default; }
+button svg { width: 24px; height: 24px; padding: 3px; border-radius: 50%; background: #fff; }
