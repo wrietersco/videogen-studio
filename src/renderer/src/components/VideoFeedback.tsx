@@ -9,7 +9,7 @@ import { api } from '../api'
  */
 
 const pill = (active: boolean): string =>
-  `rounded-full border-2 px-3 py-1 text-xs font-bold transition-colors ${active ? 'border-grape bg-grape text-white' : 'border-ink/10 bg-white text-ink/65 hover:border-grape/50'}`
+  `rounded-full border-2 px-3 py-1 text-xs font-bold transition-colors ${active ? 'border-grape bg-grape text-paper' : 'border-ink/10 bg-card text-ink/65 hover:border-grape/50'}`
 
 export function VideoFeedback({ mode, videoId, noun = 'video' }: { mode: FeedbackMode; videoId: string; noun?: string }) {
   const [rating, setRating] = useState<FeedbackRating | null>(null)
@@ -51,7 +51,7 @@ export function VideoFeedback({ mode, videoId, noun = 'video' }: { mode: Feedbac
 
   if (saved && !editing) {
     return (
-      <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border-2 border-ink/10 bg-white/60 px-3 py-2">
+      <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border-2 border-ink/10 bg-card/60 px-3 py-2">
         <span className="text-xs text-ink/55">
           {saved.rating === 'up' ? '👍' : '👎'} Your feedback is saved — thanks!
         </span>
@@ -63,7 +63,7 @@ export function VideoFeedback({ mode, videoId, noun = 'video' }: { mode: Feedbac
   }
 
   return (
-    <div className="mt-3 rounded-xl border-2 border-ink/10 bg-white/60 px-3 py-2">
+    <div className="mt-3 rounded-xl border-2 border-ink/10 bg-card/60 px-3 py-2">
       <div className="text-[11px] font-bold uppercase tracking-wide text-ink/40">How did this {noun} turn out?</div>
       <div className="mt-1.5 flex items-center gap-2">
         <button
@@ -86,7 +86,7 @@ export function VideoFeedback({ mode, videoId, noun = 'video' }: { mode: Feedbac
       {rating && (
         <div className="mt-2 grid grid-cols-2 gap-1.5">
           {FEEDBACK_REASONS.map((r) => (
-            <label key={r.id} className={`flex items-center gap-2 rounded-xl border-2 px-2.5 py-1.5 text-xs ${reasons.includes(r.id) ? 'border-grape/40 bg-grape/5' : 'border-ink/5 bg-white'}`}>
+            <label key={r.id} className={`flex items-center gap-2 rounded-xl border-2 px-2.5 py-1.5 text-xs ${reasons.includes(r.id) ? 'border-grape/40 bg-grape/5' : 'border-ink/5 bg-card'}`}>
               <input type="checkbox" checked={reasons.includes(r.id)} onChange={() => toggle(r.id)} className="accent-grape" />
               <span className="font-semibold text-ink/75">{rating === 'up' ? r.up : r.down}</span>
             </label>

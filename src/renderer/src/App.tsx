@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { registerAgentTabs } from './agentBridge'
+import logo from '../../../build/icon.svg'
 import { api } from './api'
 import Studio from './views/Studio'
 import Library from './views/Library'
@@ -18,14 +19,14 @@ import { AccountGate } from './components/Welcome'
 type Tab = 'studio' | 'footage' | 'apps' | 'market' | 'library' | 'assets' | 'editor' | 'settings' | 'projects'
 
 /** Editor isn't a top-level tab any more — it opens from a video ("Change a scene") and lights up My videos. */
-const TABS: Array<{ id: Tab; label: string; icon: string; tip: string; on: string }> = [
-  { id: 'studio', label: 'Create', icon: '✨', tip: 'Describe a video and watch it get made', on: 'bg-grape text-white shadow-[0_3px_0_#5b21b6]' },
-  { id: 'footage', label: 'Edit footage', icon: '🎬', tip: 'Cut, join and add music to videos you already have', on: 'bg-mint text-white shadow-[0_3px_0_#0b8a64]' },
-  { id: 'apps', label: 'Record an app', icon: '🖥️', tip: 'Give us a web app and we record a polished video of it, with private details hidden', on: 'bg-coral text-white shadow-[0_3px_0_#c23f3f]' },
-  { id: 'market', label: 'Market my business', icon: '📣', tip: 'Give us your website and we write and make problem–solution videos for it', on: 'bg-fuchsia-700 text-white shadow-[0_3px_0_#86198f]' },
-  { id: 'library', label: 'My videos', icon: '🎞️', tip: 'Everything you have made', on: 'bg-berry text-white shadow-[0_3px_0_#c2185b]' },
-  { id: 'assets', label: 'Library', icon: '🧺', tip: 'Pictures, clips, voices and music your videos reuse', on: 'bg-sky text-white shadow-[0_3px_0_#0b7cc0]' },
-  { id: 'settings', label: 'Settings', icon: '⚙️', tip: 'Your AI keys, models and costs', on: 'bg-sunny text-ink shadow-[0_3px_0_#d49a00]' }
+const TABS: Array<{ id: Tab; label: string; icon: ReactNode; tip: string }> = [
+  { id: 'studio', label: 'Create', icon: <><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" /><path d="M19 16v4M17 18h4" /></>, tip: 'Describe a video and watch it get made' },
+  { id: 'footage', label: 'Edit footage', icon: <><circle cx="6" cy="7" r="2.6" /><circle cx="6" cy="17" r="2.6" /><path d="M8.2 8.6 20 17M8.2 15.4 20 7" /></>, tip: 'Cut, join and add music to videos you already have' },
+  { id: 'apps', label: 'Record an app', icon: <><rect x="3" y="4" width="18" height="13" rx="2.5" /><path d="M8 21h8M12 17v4" /><circle cx="12" cy="10.5" r="2.5" /></>, tip: 'Give us a web app and we record a polished video of it, with private details hidden' },
+  { id: 'market', label: 'Market my business', icon: <><path d="M4 10v4h3l8 5V5L7 10z" /><path d="M18 9a4 4 0 0 1 0 6" /></>, tip: 'Give us your website and we write and make problem–solution videos for it' },
+  { id: 'library', label: 'My videos', icon: <><rect x="3" y="5" width="18" height="14" rx="3" /><path d="m10 9 5 3-5 3z" /></>, tip: 'Everything you have made' },
+  { id: 'assets', label: 'Library', icon: <><path d="m12 3 9 5-9 5-9-5z" /><path d="m3 12.5 9 5 9-5M3 16.5l9 5 9-5" /></>, tip: 'Pictures, clips, voices and music your videos reuse' },
+  { id: 'settings', label: 'Settings', icon: <><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></>, tip: 'Your AI keys, models and costs' }
 ]
 
 export default function App() {
@@ -118,11 +119,11 @@ export default function App() {
   return (
     <div className="flex h-full">
       {/* left menu */}
-      <aside className={`flex ${collapsed ? 'w-[68px]' : 'w-56'} shrink-0 flex-col border-r-2 border-ink/5 bg-white transition-[width]`}>
+      <aside className={`flex ${collapsed ? 'w-[68px]' : 'w-56'} shrink-0 flex-col border-r border-ink/10 bg-[#090c15] transition-[width]`}>
         <div className={`titlebar-drag flex h-14 shrink-0 items-center gap-2 ${collapsed ? 'justify-center px-2' : 'px-4'}`}>
-          <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-grape via-berry to-sunny text-base shadow-sm">🎬</span>
+          <img src={logo} alt="" className="h-8 w-8" />
           {!collapsed && (
-            <span className="text-[15px] font-black leading-tight tracking-tight">
+            <span className="font-display text-[15px] font-bold leading-tight tracking-tight">
               VideoGen <span className="text-berry">Studio</span>
             </span>
           )}
@@ -135,10 +136,10 @@ export default function App() {
               onClick={() => setTab(t.id)}
               title={t.tip}
               className={`flex items-center ${collapsed ? 'justify-center px-0' : 'px-3.5'} rounded-xl py-2.5 text-left text-sm font-bold transition-all active:scale-95 ${
-                activeTab === t.id ? t.on : 'text-ink/60 hover:bg-ink/5 hover:text-ink'
+                activeTab === t.id ? 'nav-on' : 'text-ink/60 hover:bg-ink/5 hover:text-ink'
               }`}
             >
-              <span className={`w-5 text-center ${collapsed ? '' : 'mr-2.5'}`}>{t.icon}</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true" className={`h-[18px] w-[18px] shrink-0 fill-none stroke-current stroke-[1.8] [stroke-linecap:round] [stroke-linejoin:round] ${activeTab === t.id ? 'text-berry' : ''} ${collapsed ? '' : 'mr-2.5'}`}>{t.icon}</svg>
               {!collapsed && t.label}
             </button>
           ))}
@@ -147,7 +148,7 @@ export default function App() {
               <button
                 onClick={() => (account?.signedIn ? setTab('settings') : setSkipped(false))}
                 title={account?.signedIn ? 'Your plan' : 'Sign in'}
-                className="flex items-center justify-center rounded-xl bg-gradient-to-r from-grape to-berry py-2.5 text-base text-white"
+                className="flex items-center justify-center rounded-xl bg-gradient-to-r from-berry to-grape py-2.5 text-base text-paper"
               >
                 👑
               </button>
@@ -161,10 +162,10 @@ export default function App() {
                 onClick={() => setTab(t.id)}
                 title={t.tip}
                 className={`flex items-center ${collapsed ? 'justify-center px-0' : 'px-3.5'} rounded-xl py-2.5 text-left text-sm font-bold transition-all active:scale-95 ${
-                  activeTab === t.id ? t.on : 'text-ink/60 hover:bg-ink/5 hover:text-ink'
+                  activeTab === t.id ? 'nav-on' : 'text-ink/60 hover:bg-ink/5 hover:text-ink'
                 }`}
               >
-                <span className={`w-5 text-center ${collapsed ? '' : 'mr-2.5'}`}>{t.icon}</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true" className={`h-[18px] w-[18px] shrink-0 fill-none stroke-current stroke-[1.8] [stroke-linecap:round] [stroke-linejoin:round] ${activeTab === t.id ? 'text-berry' : ''} ${collapsed ? '' : 'mr-2.5'}`}>{t.icon}</svg>
                 {!collapsed && t.label}
               </button>
             ))}
@@ -217,9 +218,9 @@ export default function App() {
 
 
       {agentActive && (
-        <div role="status" className="flex shrink-0 items-center justify-between gap-3 bg-grape px-4 py-1.5 text-sm font-bold text-white" data-agent-human>
+        <div role="status" className="flex shrink-0 items-center justify-between gap-3 bg-grape px-4 py-1.5 text-sm font-bold text-paper" data-agent-human>
           <span>🤖 An AI agent is using the app</span>
-          <button data-agent="agent.stop" onClick={stopAgent} className="rounded-lg bg-white px-3 py-0.5 text-xs font-black text-grape hover:bg-white/90">
+          <button data-agent="agent.stop" onClick={stopAgent} className="rounded-lg bg-card px-3 py-0.5 text-xs font-black text-grape hover:bg-card/90">
             Stop
           </button>
         </div>

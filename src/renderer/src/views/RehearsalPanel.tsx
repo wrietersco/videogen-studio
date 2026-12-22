@@ -73,7 +73,7 @@ function StepRow({ step, active, canEdit, editing }: { step: RehearsalStep; acti
   const [open, setOpen] = useState(false)
   const did = many ? '' : (step.parts[0]?.did ?? step.did)
   return (
-    <li className={`rounded-xl border-2 px-3 py-2 ${active ? 'border-coral bg-coral-soft/40' : 'border-ink/5 bg-white'}`} data-step={step.n} data-status={step.status}>
+    <li className={`rounded-xl border-2 px-3 py-2 ${active ? 'border-coral bg-coral-soft/40' : 'border-ink/5 bg-card'}`} data-step={step.n} data-status={step.status}>
       <div className="flex items-start gap-2">
         <Mark status={step.status} />
         <div className="min-w-0 flex-1 text-sm">

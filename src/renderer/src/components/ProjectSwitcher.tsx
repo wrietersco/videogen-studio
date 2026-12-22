@@ -66,7 +66,7 @@ export default function ProjectSwitcher({ onManage }: { onManage: (id?: string) 
         aria-haspopup="true"
         aria-expanded={open}
         title="Switch project"
-        className={`flex h-8 max-w-[22rem] items-center gap-2 rounded-xl border-2 bg-white px-3 text-xs font-bold transition-colors ${open ? 'border-grape' : 'border-ink/10 hover:border-grape/60'}`}
+        className={`flex h-8 max-w-[22rem] items-center gap-2 rounded-xl border-2 bg-card px-3 text-xs font-bold transition-colors ${open ? 'border-grape' : 'border-ink/10 hover:border-grape/60'}`}
       >
         <span aria-hidden>📁</span>
         <span className="text-ink/45">Project</span>

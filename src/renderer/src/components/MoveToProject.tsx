@@ -35,7 +35,7 @@ export function MoveToProjectDialog({
     if (e) setError(e)
   }
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-6" role="dialog" aria-modal="true" aria-label="Move to project" data-testid="move-dialog">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" role="dialog" aria-modal="true" aria-label="Move to project" data-testid="move-dialog">
       <div className="card pop-in w-full max-w-md p-5">
         <div className="text-lg font-black">Move to project</div>
         <div className="mt-1 truncate text-sm text-ink/70" title={name}>

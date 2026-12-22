@@ -47,14 +47,14 @@ function ColorField({ label, value, onChange }: { label: string; value: string |
     <div>
       <Label>{label}</Label>
       <div className="flex items-center gap-2">
-        <input type="color" aria-label={label} value={value ?? '#7C3AED'} onChange={(e) => onChange(e.target.value.toUpperCase())} title={value ? label : `${label}: not set yet, click to pick one`} className={`h-9 w-11 cursor-pointer rounded-lg border-2 border-ink/10 bg-white p-0.5 ${value ? '' : 'opacity-30 grayscale'}`} />
+        <input type="color" aria-label={label} value={value ?? '#7C3AED'} onChange={(e) => onChange(e.target.value.toUpperCase())} title={value ? label : `${label}: not set yet, click to pick one`} className={`h-9 w-11 cursor-pointer rounded-lg border-2 border-ink/10 bg-card p-0.5 ${value ? '' : 'opacity-30 grayscale'}`} />
         <input
           value={draft}
           placeholder="Not set"
           onChange={(e) => setDraft(e.target.value)}
           onBlur={(e) => commit(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && commit((e.target as HTMLInputElement).value)}
-          className="w-28 rounded-lg border-2 border-ink/10 bg-white px-2 py-1.5 font-mono text-sm outline-none focus:border-grape"
+          className="w-28 rounded-lg border-2 border-ink/10 bg-card px-2 py-1.5 font-mono text-sm outline-none focus:border-grape"
         />
         {value && (
           <button onClick={() => onChange(null)} className="text-xs font-bold text-ink/45 hover:text-berry">
@@ -168,7 +168,7 @@ export function BrandKitSettings() {
       <select
         value={kit.fonts[slot] ?? ''}
         onChange={(e) => save({ fonts: { ...kit.fonts, [slot]: (e.target.value || null) as BrandFont | null } })}
-        className="w-full rounded-lg border-2 border-ink/10 bg-white px-2 py-2 text-sm font-bold outline-none focus:border-grape"
+        className="w-full rounded-lg border-2 border-ink/10 bg-card px-2 py-2 text-sm font-bold outline-none focus:border-grape"
       >
         <option value="">Let each video choose</option>
         {BRAND_FONTS.map((f) => (
@@ -198,11 +198,11 @@ export function BrandKitSettings() {
       <div className="mt-5 grid grid-cols-2 gap-x-6 gap-y-5">
         <div>
           <Label>Brand name</Label>
-          <input key={kit.id + 'n'} defaultValue={kit.name} maxLength={60} onBlur={(e) => e.target.value.trim() !== kit.name && save({ name: e.target.value })} className="w-full rounded-lg border-2 border-ink/10 bg-white px-3 py-2 text-sm font-bold outline-none focus:border-grape" />
+          <input key={kit.id + 'n'} defaultValue={kit.name} maxLength={60} onBlur={(e) => e.target.value.trim() !== kit.name && save({ name: e.target.value })} className="w-full rounded-lg border-2 border-ink/10 bg-card px-3 py-2 text-sm font-bold outline-none focus:border-grape" />
         </div>
         <div>
           <Label>Line under the logo on the end card</Label>
-          <input key={kit.id + 't'} defaultValue={kit.tagline} maxLength={60} placeholder="yourwebsite.com" onBlur={(e) => e.target.value.trim() !== kit.tagline && save({ tagline: e.target.value })} className="w-full rounded-lg border-2 border-ink/10 bg-white px-3 py-2 text-sm outline-none focus:border-grape" />
+          <input key={kit.id + 't'} defaultValue={kit.tagline} maxLength={60} placeholder="yourwebsite.com" onBlur={(e) => e.target.value.trim() !== kit.tagline && save({ tagline: e.target.value })} className="w-full rounded-lg border-2 border-ink/10 bg-card px-3 py-2 text-sm outline-none focus:border-grape" />
         </div>
       </div>
 
@@ -270,7 +270,7 @@ export function BrandKitSettings() {
           <div className="col-span-2 flex flex-wrap items-center gap-2 text-xs text-ink/60">
             Found in your logo:
             {kit.logo.palette.map((c, i) => (
-              <button key={c} title={`Use ${c} as the ${i === 0 ? 'main' : 'second'} color`} onClick={() => save({ colors: i === 0 || !kit.colors.primary ? { primary: c, secondary: kit.colors.secondary } : { ...kit.colors, secondary: c } })} className="flex items-center gap-1.5 rounded-full border-2 border-ink/10 bg-white px-2 py-0.5 font-mono font-bold hover:border-grape">
+              <button key={c} title={`Use ${c} as the ${i === 0 ? 'main' : 'second'} color`} onClick={() => save({ colors: i === 0 || !kit.colors.primary ? { primary: c, secondary: kit.colors.secondary } : { ...kit.colors, secondary: c } })} className="flex items-center gap-1.5 rounded-full border-2 border-ink/10 bg-card px-2 py-0.5 font-mono font-bold hover:border-grape">
                 <span className="h-3.5 w-3.5 rounded-full border border-ink/10" style={{ background: c }} />
                 {c}
               </button>

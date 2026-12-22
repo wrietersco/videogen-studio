@@ -23,7 +23,7 @@ function Pick<T extends string>({ label, value, options, onChange }: { label: st
   return (
     <label className="block text-xs font-bold uppercase tracking-wide text-ink/50">
       {label}
-      <select value={value} onChange={(e) => onChange(e.target.value as T)} className="mt-1 w-full rounded-lg border-2 border-ink/10 bg-white px-2 py-1.5 text-sm font-bold normal-case tracking-normal text-ink outline-none focus:border-grape">
+      <select value={value} onChange={(e) => onChange(e.target.value as T)} className="mt-1 w-full rounded-lg border-2 border-ink/10 bg-card px-2 py-1.5 text-sm font-bold normal-case tracking-normal text-ink outline-none focus:border-grape">
         {options.map(([v, l]) => (
           <option key={v} value={v}>
             {l}
@@ -102,7 +102,7 @@ export function VideoReference({ value, onChange, durationSec }: { value: VideoC
               onChange={(e) => setUrl(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && url.trim() && void run('link', { kind: 'youtube', url })}
               placeholder="Paste a YouTube link"
-              className="min-w-0 flex-1 rounded-lg border-2 border-ink/10 bg-white px-3 py-2 text-sm outline-none focus:border-grape"
+              className="min-w-0 flex-1 rounded-lg border-2 border-ink/10 bg-card px-3 py-2 text-sm outline-none focus:border-grape"
             />
             <button onClick={() => void run('link', { kind: 'youtube', url })} disabled={!!busy || !url.trim()} className="btn-ghost text-xs">
               {busy === 'link' ? 'Reading…' : 'Read link'}

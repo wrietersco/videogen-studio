@@ -104,7 +104,7 @@ export function FlowList(p: FlowListProps) {
         </div>
       )}
 
-      <div ref={box} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)} className="mt-2 min-h-0 flex-1 overflow-y-auto rounded-xl border-2 border-ink/5 bg-white" data-testid="flow-scroll">
+      <div ref={box} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)} className="mt-2 min-h-0 flex-1 overflow-y-auto rounded-xl border-2 border-ink/5 bg-card" data-testid="flow-scroll">
         {rows.length === 0 && (
           <div className="px-4 py-8 text-center text-sm text-ink/50">
             {p.flows.length ? 'No flows match.' : 'No flows in this project yet. Make one with “New flow”, or import a product map.'}
@@ -118,7 +118,7 @@ export function FlowList(p: FlowListProps) {
                 <button key={`a:${row.area}`} onClick={() => setCollapsed((c) => { const n = new Set(c); if (n.has(row.area)) n.delete(row.area); else n.add(row.area); return n })} style={{ position: 'absolute', top, height: ROW_HEIGHT, left: 0, right: 0 }} className="flex items-center gap-2 bg-ink/[0.04] px-3 text-left text-xs font-black uppercase tracking-wide text-ink/55" data-row="area">
                   <span>{row.collapsed ? '▸' : '▾'}</span>
                   <span className="min-w-0 flex-1 truncate">{row.area}</span>
-                  <span className="rounded-full bg-white px-2 py-0.5 text-[10px]">{row.count}</span>
+                  <span className="rounded-full bg-card px-2 py-0.5 text-[10px]">{row.count}</span>
                 </button>
               )
             }

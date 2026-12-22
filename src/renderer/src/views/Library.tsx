@@ -121,7 +121,7 @@ export default function Library({ onOpenEditor }: { onOpenEditor: (id?: string) 
           <ProjectLabel />
           <div role="group" aria-label="Which videos to show" className="inline-flex overflow-hidden rounded-full border-2 border-ink/10 text-xs font-bold">
             {([[false, 'This project'], [true, 'All projects']] as const).map(([all, label]) => (
-              <button key={label} onClick={() => setEverything(all)} aria-pressed={everything === all} className={`px-3 py-1 ${everything === all ? 'bg-grape text-white' : 'bg-white text-ink/60 hover:bg-ink/5'}`}>
+              <button key={label} onClick={() => setEverything(all)} aria-pressed={everything === all} className={`px-3 py-1 ${everything === all ? 'bg-grape text-paper' : 'bg-card text-ink/60 hover:bg-ink/5'}`}>
                 {label}
               </button>
             ))}
@@ -135,7 +135,7 @@ export default function Library({ onOpenEditor }: { onOpenEditor: (id?: string) 
         )}
 
         {toast && (
-          <div className="pop-in fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-2xl border-2 border-ink/10 bg-white px-4 py-3 text-sm font-semibold text-ink shadow-2xl">
+          <div className="pop-in fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-2xl border-2 border-ink/10 bg-card px-4 py-3 text-sm font-semibold text-ink shadow-2xl">
             {toast}
           </div>
         )}
@@ -256,7 +256,7 @@ export default function Library({ onOpenEditor }: { onOpenEditor: (id?: string) 
                     {confirmDelete === p.id ? (
                       <span className="ml-auto flex flex-wrap items-center justify-end gap-1">
                         <CopyChoice choice={copyChoice} />
-                        <button onClick={() => remove(p.id)} title="Removes the video, its scenes, pictures, voice and music made for it, and its history from this computer. Only its cost stays in your totals." className="rounded-xl bg-coral px-2.5 py-1.5 text-xs font-bold text-white">
+                        <button onClick={() => remove(p.id)} title="Removes the video, its scenes, pictures, voice and music made for it, and its history from this computer. Only its cost stays in your totals." className="rounded-xl bg-coral px-2.5 py-1.5 text-xs font-bold text-paper">
                           Delete everything
                         </button>
                         <button onClick={() => setConfirmDelete(null)} className="rounded-xl px-2 py-1.5 text-xs font-bold text-ink/60 hover:bg-ink/5">
@@ -330,7 +330,7 @@ function Poster({ id, title, onPlay }: { id: string; title: string; onPlay?: () 
       )}
       {onPlay && (
         <span className="absolute inset-0 flex items-center justify-center transition-colors group-hover:bg-ink/25">
-          <span className="flex h-12 w-12 scale-90 items-center justify-center rounded-full bg-white text-lg text-grape opacity-0 shadow-lg transition-all group-hover:scale-100 group-hover:opacity-100">
+          <span className="flex h-12 w-12 scale-90 items-center justify-center rounded-full bg-card text-lg text-grape opacity-0 shadow-lg transition-all group-hover:scale-100 group-hover:opacity-100">
             ▶
           </span>
         </span>

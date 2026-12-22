@@ -79,7 +79,7 @@ export function ReferencePicker({ refs, onChange, programmatic, onMention }: { r
         <div className="mt-3 space-y-3">
           {refs.map((r) => (
             <div key={r.path} className="flex gap-3 rounded-xl bg-ink/[0.04] p-3">
-              <img src={r.thumb} alt="" className="h-20 w-20 shrink-0 rounded-lg border-2 border-ink/10 bg-white object-contain" />
+              <img src={r.thumb} alt="" className="h-20 w-20 shrink-0 rounded-lg border-2 border-ink/10 bg-card object-contain" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-start justify-between gap-2">
                   <div className="truncate text-sm font-bold" title={r.path}>
@@ -105,7 +105,7 @@ export function ReferencePicker({ refs, onChange, programmatic, onMention }: { r
                         disabled={blocked}
                         title={blocked ? `Up to ${MAX_STYLE_REFS} pictures can set the look` : ROLE_LABEL[role].does}
                         onClick={() => patch(r.path, { role })}
-                        className={`rounded-full border-2 px-2.5 py-0.5 text-xs font-bold transition-all ${r.role === role ? 'border-grape bg-grape text-white' : 'border-ink/10 bg-white text-ink/65 hover:border-grape/50'} disabled:cursor-not-allowed disabled:opacity-40`}
+                        className={`rounded-full border-2 px-2.5 py-0.5 text-xs font-bold transition-all ${r.role === role ? 'border-grape bg-grape text-paper' : 'border-ink/10 bg-card text-ink/65 hover:border-grape/50'} disabled:cursor-not-allowed disabled:opacity-40`}
                       >
                         {ROLE_LABEL[role].short}
                       </button>
@@ -118,7 +118,7 @@ export function ReferencePicker({ refs, onChange, programmatic, onMention }: { r
                     maxLength={80}
                     onChange={(e) => patch(r.path, { note: e.target.value })}
                     placeholder={r.role === 'subject' ? 'What is it? e.g. our smart bottle' : 'What does it show? e.g. the trail map screen'}
-                    className="mt-2 w-full rounded-lg border-2 border-ink/10 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-grape"
+                    className="mt-2 w-full rounded-lg border-2 border-ink/10 bg-card px-2.5 py-1.5 text-xs outline-none focus:border-grape"
                   />
                 )}
               </div>

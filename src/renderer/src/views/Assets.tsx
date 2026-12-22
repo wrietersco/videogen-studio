@@ -78,7 +78,7 @@ export default function Assets() {
       onDrop={onDrop}
     >
       {/* header */}
-      <div className="border-b-2 border-ink/5 bg-white/60 px-8 pb-4 pt-6">
+      <div className="border-b-2 border-ink/5 bg-card/60 px-8 pb-4 pt-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-3xl font-black tracking-tight">🧺 Library</h1>
@@ -205,7 +205,7 @@ function AssetCard({ a, onOpen, delay }: { a: AssetMeta; onOpen: () => void; del
   return (
     <button
       onClick={onOpen}
-      className="pop-in group overflow-hidden rounded-2xl border-2 border-ink/10 bg-white text-left transition-all hover:-translate-y-1 hover:border-grape/50 hover:shadow-[0_10px_30px_rgba(124,58,237,0.18)]"
+      className="pop-in group overflow-hidden rounded-2xl border-2 border-ink/10 bg-card text-left transition-all hover:-translate-y-1 hover:border-grape/50 hover:shadow-[0_10px_30px_rgba(124,58,237,0.18)]"
       style={{ animationDelay: `${delay}ms` }}
     >
       <div className="relative aspect-[4/3] overflow-hidden bg-ink/5">
@@ -250,8 +250,8 @@ function AssetDrawer({ a, onClose, onChanged, onDeleted }: { a: AssetMeta; onClo
   }
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-ink/30 backdrop-blur-sm" onClick={onClose}>
-      <div className="slide-in-right h-full w-[420px] overflow-y-auto rounded-l-3xl border-l-2 border-ink/10 bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-40 flex justify-end bg-black/60 backdrop-blur-sm" onClick={onClose}>
+      <div className="slide-in-right h-full w-[420px] overflow-y-auto rounded-l-3xl border-l-2 border-ink/10 bg-card p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
           <SourceBadge source={a.source} />
           <button onClick={onClose} className="text-ink/60 hover:text-ink">
@@ -332,7 +332,7 @@ function AssetDrawer({ a, onClose, onChanged, onDeleted }: { a: AssetMeta; onClo
           </div>
         )}
         {a.prompt && (
-          <div className="mt-3 rounded-lg bg-white p-2.5 text-[11px] leading-relaxed text-ink/60">
+          <div className="mt-3 rounded-lg bg-card p-2.5 text-[11px] leading-relaxed text-ink/60">
             <div className="mb-1 font-bold text-ink/60">Prompt</div>
             {a.prompt}
           </div>
@@ -462,7 +462,7 @@ function StockPanel({ initialKind, onClose, onAdded }: { initialKind: AssetKind;
       ))}
       <div className="mt-4 grid max-h-[55vh] grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3 overflow-y-auto pr-1">
         {results.map((r) => (
-          <div key={r.id} className="overflow-hidden rounded-xl border border-ink/10 bg-white">
+          <div key={r.id} className="overflow-hidden rounded-xl border border-ink/10 bg-card">
             {r.kind === 'music' ? (
               <div className="p-2">
                 <div className="truncate text-xs font-bold">{r.title}</div>
@@ -585,8 +585,8 @@ function MakePanel({ onClose, onMade, onError }: { onClose: () => void; onMade: 
 
 function Modal({ title, subtitle, onClose, children }: { title: string; subtitle?: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-ink/30 p-6 backdrop-blur-sm" onClick={onClose}>
-      <div className="pop-in w-full max-w-3xl rounded-3xl border-2 border-ink/10 bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6 backdrop-blur-sm" onClick={onClose}>
+      <div className="pop-in w-full max-w-3xl rounded-3xl border-2 border-ink/10 bg-card p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between">
           <div>
             <div className="text-lg font-black">{title}</div>

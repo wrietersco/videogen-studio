@@ -56,7 +56,7 @@ export function PlanPanel({ plan, capabilities, checks, board, leftOut }: { plan
         {rows.map((row, i) => {
           if (row.kind === 'tried') {
             return (
-              <li key={`tried-${row.id}`} className="rounded-lg bg-white px-3 py-2">
+              <li key={`tried-${row.id}`} className="rounded-lg bg-card px-3 py-2">
                 <div className="flex items-start gap-2 text-sm">
                   <span className="mt-0.5 text-xs font-black text-ink/40">{i + 1}</span>
                   <span>🔎</span>
@@ -72,7 +72,7 @@ export function PlanPanel({ plan, capabilities, checks, board, leftOut }: { plan
           const c = checks[s.id]
           const st = c ? STATUS[c.status] : null
           return (
-            <li key={s.id} className="rounded-lg bg-white px-3 py-2">
+            <li key={s.id} className="rounded-lg bg-card px-3 py-2">
               <div className="flex items-center gap-2 text-sm">
                 <span className="text-xs font-black text-ink/40">{i + 1}</span>
                 <span>{d.icon}</span>
@@ -112,7 +112,7 @@ export function ModelsList({ caps }: { caps: CapabilityReport }) {
         {caps.jobs.map((j) => {
           const pick = j.options.find((o) => o.id === j.configured) ?? j.options.find((o) => o.available)
           return (
-            <li key={j.job} className="rounded-lg bg-white px-3 py-1.5">
+            <li key={j.job} className="rounded-lg bg-card px-3 py-1.5">
               <span className="font-bold">{JOB_LABEL[j.job]}</span>: {pick ? pick.label : 'nothing available'}
               {pick && <span className="text-ink/55"> · {pick.cost}</span>}
               {pick && !pick.available && <span className="text-coral"> · not available{pick.reason ? `: ${pick.reason}` : ''}</span>}
@@ -147,7 +147,7 @@ export function DecisionPanel({ requests, onAnswered, send: sendAnswers }: { req
         {requests.map((r) => {
           const ordered = [...r.options].sort((a, b) => Number(!!b.recommended) - Number(!!a.recommended))
           return (
-            <div key={r.id} className="rounded-xl bg-white px-4 py-3">
+            <div key={r.id} className="rounded-xl bg-card px-4 py-3">
               <div className="text-sm font-black">{r.question}</div>
               <div className="mt-0.5 text-xs text-ink/60">{r.context}</div>
               <div className="mt-2 grid gap-2">
@@ -158,12 +158,12 @@ export function DecisionPanel({ requests, onAnswered, send: sendAnswers }: { req
                       key={o.id}
                       onClick={() => setPicked((p) => ({ ...p, [r.id]: o.id }))}
                       aria-pressed={on}
-                      className={`rounded-xl border-2 px-4 py-2.5 text-left transition-colors ${on ? 'border-grape bg-grape-soft' : 'border-ink/10 bg-white hover:border-grape/50'}`}
+                      className={`rounded-xl border-2 px-4 py-2.5 text-left transition-colors ${on ? 'border-grape bg-grape-soft' : 'border-ink/10 bg-card hover:border-grape/50'}`}
                     >
                       <div className="flex items-center gap-2 text-sm font-bold">
                         <span>{on ? '●' : '○'}</span>
                         {o.label}
-                        {o.recommended && <span className="rounded-full bg-grape px-2 py-0.5 text-[10px] font-bold uppercase text-white">Recommended</span>}
+                        {o.recommended && <span className="rounded-full bg-grape px-2 py-0.5 text-[10px] font-bold uppercase text-paper">Recommended</span>}
                       </div>
                       <div className="ml-6 text-xs text-ink/60">{o.detail}</div>
                     </button>

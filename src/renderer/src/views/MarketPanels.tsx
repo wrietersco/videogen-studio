@@ -10,7 +10,7 @@ const SHOW: Record<Show, string> = { clip: '🎞️ AI video clip', image: '🖼
 function Row({ n, icon, title, sub, check, optional }: { n?: number; icon: string; title: string; sub?: string; check?: SegmentCheck; optional?: boolean }) {
   const st = check ? STATUS[check.status] : null
   return (
-    <li className="rounded-lg bg-white px-3 py-2">
+    <li className="rounded-lg bg-card px-3 py-2">
       <div className="flex items-center gap-2 text-sm">
         <span className="w-3 text-xs font-black text-ink/40">{n ?? ''}</span>
         <span>{icon}</span>
@@ -59,7 +59,7 @@ export function ReviseBox({ disabled, onRevise, placeholder, hint }: { disabled:
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   return (
-    <div className="mt-3 rounded-xl border-2 border-ink/10 bg-white/60 px-3 py-2">
+    <div className="mt-3 rounded-xl border-2 border-ink/10 bg-card/60 px-3 py-2">
       <div className="text-[11px] font-bold uppercase tracking-wide text-ink/40">What should change?</div>
       <textarea
         aria-label="What should change?"

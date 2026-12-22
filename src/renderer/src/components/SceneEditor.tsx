@@ -193,7 +193,7 @@ export function SceneEditor({ projectId, spec, thumbs, busy, onApply }: Props) {
                 onClick={() => setSel(s.id)}
                 style={{ width: Math.max(96, Math.min(220, s.durationSec * 26)) }}
                 className={`relative shrink-0 cursor-grab rounded-2xl border-2 p-1.5 text-left transition-all ${
-                  on ? 'border-grape bg-grape-soft shadow-[0_3px_0_#5b21b6]' : 'border-ink/10 bg-white hover:border-grape/50'
+                  on ? 'border-grape bg-grape-soft shadow-[0_3px_0_#5b21b6]' : 'border-ink/10 bg-card hover:border-grape/50'
                 } ${over ? 'translate-x-1 border-sunny' : ''} ${drag?.from === i ? 'opacity-40' : ''}`}
               >
                 <div className="flex h-24 items-center justify-center overflow-hidden rounded-xl bg-ink/5">
@@ -226,7 +226,7 @@ export function SceneEditor({ projectId, spec, thumbs, busy, onApply }: Props) {
               maxLength={90}
               aria-label="Words on screen"
               placeholder="Words on screen"
-              className="absolute inset-x-2 bottom-2 rounded-xl border-2 border-white/70 bg-ink/70 px-3 py-2 text-center text-sm font-black text-white outline-none placeholder:text-white/50 focus:border-sunny"
+              className="absolute inset-x-2 bottom-2 rounded-xl border-2 border-white/70 bg-black/70 px-3 py-2 text-center text-sm font-black text-white outline-none placeholder:text-white/50 focus:border-sunny"
             />
           </div>
           <div className="mt-2 text-center text-[11px] text-ink/45">✏️ Type on the picture to change the words on screen</div>

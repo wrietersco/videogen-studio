@@ -20,10 +20,10 @@ const DIRECTOR_TIER: Record<string, string> = { 'gpt-6-luna': 'Smart AI director
 export const directorLabel = (id: string) => DIRECTOR_TIER[id] ?? 'AI director'
 
 export const PLAN_LOOK: Record<PlanId, { icon: string; tag: string; blurb: string; accent: string; soft: string; button: string; ring: string }> = {
-  free: { icon: '🌱', tag: 'Try everything', blurb: 'Explore the studio and make your first AI videos.', accent: 'text-mint', soft: 'bg-mint-soft', button: 'bg-ink text-white shadow-[0_3px_0_#15092f]', ring: 'ring-ink/10' },
-  plus: { icon: '⭐', tag: 'For regular creators', blurb: 'A steady flow of AI videos with richer pictures and music.', accent: 'text-sky', soft: 'bg-sky-soft', button: 'bg-sky text-white shadow-[0_3px_0_#0b7cc0]', ring: 'ring-sky/40' },
-  pro: { icon: '🚀', tag: 'For serious creators', blurb: 'Smarter directing and the best pictures, voices and clips.', accent: 'text-grape', soft: 'bg-grape-soft', button: 'bg-gradient-to-r from-grape to-berry text-white shadow-[0_3px_0_#5b21b6]', ring: 'ring-grape' },
-  ultra: { icon: '👑', tag: 'For studios & teams', blurb: 'Our strongest director and the most AI videos.', accent: 'text-berry', soft: 'bg-berry-soft', button: 'bg-berry text-white shadow-[0_3px_0_#c2185b]', ring: 'ring-berry/40' }
+  free: { icon: '🌱', tag: 'Try everything', blurb: 'Explore the studio and make your first AI videos.', accent: 'text-mint', soft: 'bg-mint-soft', button: 'bg-ink text-paper shadow-[0_3px_0_#15092f]', ring: 'ring-ink/10' },
+  plus: { icon: '⭐', tag: 'For regular creators', blurb: 'A steady flow of AI videos with richer pictures and music.', accent: 'text-sky', soft: 'bg-sky-soft', button: 'bg-sky text-paper shadow-[0_3px_0_#0b7cc0]', ring: 'ring-sky/40' },
+  pro: { icon: '🚀', tag: 'For serious creators', blurb: 'Smarter directing and the best pictures, voices and clips.', accent: 'text-grape', soft: 'bg-grape-soft', button: 'bg-gradient-to-r from-grape to-berry text-paper shadow-[0_3px_0_#5b21b6]', ring: 'ring-grape' },
+  ultra: { icon: '👑', tag: 'For studios & teams', blurb: 'Our strongest director and the most AI videos.', accent: 'text-berry', soft: 'bg-berry-soft', button: 'bg-berry text-paper shadow-[0_3px_0_#c2185b]', ring: 'ring-berry/40' }
 }
 
 const MEDIA_LINE: Record<PlanId, string> = {
@@ -55,7 +55,7 @@ export function PricingCards({ plans, current, onPick, pickLabel, footer }: { pl
         return (
           <div
             key={id}
-            className={`relative flex flex-col rounded-3xl bg-white p-5 ring-2 transition-transform duration-200 hover:-translate-y-1 ${mine ? 'ring-mint' : look.ring} ${featured ? 'shadow-[0_24px_50px_-24px_rgba(124,58,237,0.55)]' : 'shadow-[0_12px_30px_-22px_rgba(43,29,78,0.4)]'}`}
+            className={`relative flex flex-col rounded-3xl bg-card p-5 ring-2 transition-transform duration-200 hover:-translate-y-1 ${mine ? 'ring-mint' : look.ring} ${featured ? 'shadow-[0_24px_50px_-24px_rgba(124,58,237,0.55)]' : 'shadow-[0_12px_30px_-22px_rgba(43,29,78,0.4)]'}`}
           >
             {(featured || mine) && (
               <span className={`absolute -top-3 left-5 rounded-full px-3 py-0.5 text-[11px] font-black uppercase tracking-wide text-white ${mine ? 'bg-mint' : 'bg-gradient-to-r from-grape to-berry'}`}>
@@ -123,7 +123,7 @@ function Compare({ plans }: { plans: Plans }) {
     ['Price', (p) => (p.priceUsdMonthly ? `$${p.priceUsdMonthly}/mo` : 'Free')]
   ]
   return (
-    <div className="overflow-hidden rounded-3xl bg-white ring-2 ring-ink/5">
+    <div className="overflow-hidden rounded-3xl bg-card ring-2 ring-ink/5">
       <table className="w-full text-left text-[13px]">
         <thead>
           <tr className="bg-ink/[0.03]">
@@ -209,7 +209,7 @@ function AuthCard({ status, onDone, onSkip }: { status: AccountState; onDone: (s
   }
 
   return (
-    <div data-agent-human className="rounded-[28px] bg-white p-6 shadow-[0_30px_70px_-30px_rgba(124,58,237,0.55)] ring-2 ring-ink/5">
+    <div data-agent-human className="rounded-[28px] bg-card p-6 shadow-[0_30px_70px_-30px_rgba(124,58,237,0.55)] ring-2 ring-ink/5">
       <div className="text-lg font-black">Start free in one click</div>
       <p className="mt-1 text-[13px] text-ink/60">No card. No licence key. 3 AI videos every month, unlimited programmatic videos.</p>
 
@@ -223,7 +223,7 @@ function AuthCard({ status, onDone, onSkip }: { status: AccountState; onDone: (s
           </button>
         </div>
       ) : (
-        <button onClick={google} disabled={Boolean(busy)} className="mt-5 flex w-full items-center justify-center gap-3 rounded-2xl border-2 border-ink/10 bg-white py-3 text-sm font-black shadow-[0_3px_0_rgba(43,29,78,0.08)] transition-all hover:-translate-y-0.5 hover:border-grape/50 active:translate-y-0.5 disabled:opacity-50">
+        <button onClick={google} disabled={Boolean(busy)} className="mt-5 flex w-full items-center justify-center gap-3 rounded-2xl border-2 border-ink/10 bg-card py-3 text-sm font-black shadow-[0_3px_0_rgba(43,29,78,0.08)] transition-all hover:-translate-y-0.5 hover:border-grape/50 active:translate-y-0.5 disabled:opacity-50">
           <GoogleIcon /> Continue with Google
         </button>
       )}
@@ -240,7 +240,7 @@ function AuthCard({ status, onDone, onSkip }: { status: AccountState; onDone: (s
         <div className="slide-up">
           <div className="flex gap-1 rounded-xl bg-ink/5 p-1 text-[13px] font-bold">
             {(['signup', 'signin'] as const).map((m) => (
-              <button key={m} onClick={() => (setMode(m), setError(''))} className={`flex-1 rounded-lg py-1.5 ${mode === m ? 'bg-white shadow-sm' : 'text-ink/55'}`}>
+              <button key={m} onClick={() => (setMode(m), setError(''))} className={`flex-1 rounded-lg py-1.5 ${mode === m ? 'bg-card shadow-sm' : 'text-ink/55'}`}>
                 {m === 'signup' ? 'New account' : 'I have an account'}
               </button>
             ))}
@@ -317,20 +317,20 @@ export function AccountGate({ status, onDone, onSkip }: { status: AccountState; 
         {/* hero */}
         <section className="grid grid-cols-1 items-center gap-10 lg:grid-cols-[1fr_400px]">
           <div className="slide-up">
-            <span className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-xs font-bold text-ink/70 shadow-sm ring-1 ring-ink/5">
+            <span className="inline-flex items-center gap-2 rounded-full bg-card px-3 py-1 text-xs font-bold text-ink/70 shadow-sm ring-1 ring-ink/5">
               <span className="h-2 w-2 rounded-full bg-mint" /> Free plan · no card · no licence key
             </span>
             <h1 className="mt-5 text-5xl font-black leading-[1.05] tracking-tight">
               Type an idea.
               <br />
-              <span className="bg-gradient-to-r from-grape via-berry to-sunny bg-clip-text text-transparent">Get a video that's ready to post.</span>
+              <span className="bg-gradient-to-r from-berry to-grape bg-clip-text text-transparent">Get a video that's ready to post.</span>
             </h1>
             <p className="mt-5 max-w-xl text-[16px] leading-relaxed text-ink/65">
               VideoGen Studio writes, directs, paints, voices and renders short videos for TikTok, Reels, Shorts and YouTube. Make <b className="text-ink">programmatic videos free, forever</b>, and AI videos on any plan.
             </p>
             <div className="mt-6 flex flex-wrap gap-2">
               {['🎵 TikTok', '📸 Reels', '▶️ Shorts', '📺 YouTube', '👍 Facebook'].map((t) => (
-                <span key={t} className="rounded-full bg-white/80 px-3 py-1 text-xs font-bold text-ink/70 ring-1 ring-ink/5">
+                <span key={t} className="rounded-full bg-card/80 px-3 py-1 text-xs font-bold text-ink/70 ring-1 ring-ink/5">
                   {t}
                 </span>
               ))}
@@ -341,8 +341,8 @@ export function AccountGate({ status, onDone, onSkip }: { status: AccountState; 
                 ['2', 'Watch it get made', 'Scenes appear as they render'],
                 ['3', 'Post it', 'A platform-ready MP4']
               ].map(([n, t, s]) => (
-                <div key={n} className="rounded-2xl bg-white/70 p-3 ring-1 ring-ink/5">
-                  <div className="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-grape to-berry text-[11px] font-black text-white">{n}</div>
+                <div key={n} className="rounded-2xl bg-card/70 p-3 ring-1 ring-ink/5">
+                  <div className="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-grape to-berry text-[11px] font-black text-paper">{n}</div>
                   <div className="mt-2 text-[13px] font-black">{t}</div>
                   <div className="text-[11px] text-ink/55">{s}</div>
                 </div>
@@ -383,7 +383,7 @@ export function AccountGate({ status, onDone, onSkip }: { status: AccountState; 
           </div>
           <div className="mt-10 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             {FEATURES.map((f) => (
-              <div key={f.title} className="rounded-3xl bg-white p-5 ring-2 ring-ink/5 transition-transform duration-200 hover:-translate-y-1">
+              <div key={f.title} className="rounded-3xl bg-card p-5 ring-2 ring-ink/5 transition-transform duration-200 hover:-translate-y-1">
                 <div className={`flex h-11 w-11 items-center justify-center rounded-2xl text-xl ${f.tone}`}>{f.icon}</div>
                 <div className="mt-3 text-[15px] font-black">{f.title}</div>
                 <p className="mt-1 text-[13px] leading-relaxed text-ink/60">{f.text}</p>
@@ -399,7 +399,7 @@ export function AccountGate({ status, onDone, onSkip }: { status: AccountState; 
 
         {/* closing */}
         <section className="mt-16 rounded-[32px] bg-gradient-to-r from-grape via-berry to-sunny p-[2px]">
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-[30px] bg-white px-8 py-7">
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-[30px] bg-card px-8 py-7">
             <div>
               <div className="text-2xl font-black tracking-tight">Your first video is a minute away.</div>
               <div className="text-[14px] text-ink/60">Free account, no card, no licence key.</div>

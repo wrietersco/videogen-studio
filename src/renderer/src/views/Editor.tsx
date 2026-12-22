@@ -85,7 +85,7 @@ export default function Editor({ initialProjectId, onBack }: { initialProjectId?
   return (
     <div className="page-bg grid h-full grid-cols-[260px_1fr]">
       {/* project list */}
-      <div className="flex min-h-0 flex-col border-r-2 border-ink/5 bg-white/70">
+      <div className="flex min-h-0 flex-col border-r-2 border-ink/5 bg-card/70">
         <button
           onClick={onBack}
           className="btn-ghost mx-3 mt-3 text-left"
@@ -101,7 +101,7 @@ export default function Editor({ initialProjectId, onBack }: { initialProjectId?
               onClick={() => setActiveId(p.id)}
               title={p.prompt}
               className={`mb-1 w-full rounded-xl px-3 py-2 text-left text-sm font-semibold transition-colors ${
-                activeId === p.id ? 'bg-grape text-white shadow-[0_2px_0_#5b21b6]' : 'text-ink/80 hover:bg-grape-soft'
+                activeId === p.id ? 'bg-grape text-paper shadow-[0_2px_0_#5b21b6]' : 'text-ink/80 hover:bg-grape-soft'
               }`}
             >
               <span className="line-clamp-2 leading-snug">{p.prompt}</span>
@@ -120,7 +120,7 @@ export default function Editor({ initialProjectId, onBack }: { initialProjectId?
         )}
         {spec && (
           <>
-            <div className="flex items-center justify-between border-b-2 border-ink/5 bg-white/60 px-6 py-3.5">
+            <div className="flex items-center justify-between border-b-2 border-ink/5 bg-card/60 px-6 py-3.5">
               <div className="min-w-0">
                 <div className="truncate text-sm text-ink/55" title={project?.meta?.prompt}>
                   {project?.meta?.prompt}
@@ -163,7 +163,7 @@ export default function Editor({ initialProjectId, onBack }: { initialProjectId?
                 <div className="space-y-4">
                   {revising?.sceneId === '*' && (
                     <div className="card !border-sky/60 !bg-sky-soft p-4">
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-white">
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-card">
                         <div className="progress-stripes h-full rounded-full transition-all" style={{ width: `${Math.max(4, revising.pct)}%` }} />
                       </div>
                       <div className="mt-1.5 text-sm font-bold text-sky">
@@ -242,7 +242,7 @@ export default function Editor({ initialProjectId, onBack }: { initialProjectId?
                         )}
                         {isRevising && (
                           <div className="mt-3">
-                            <div className="h-2 w-full overflow-hidden rounded-full bg-white">
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-card">
                               <div
                                 className="progress-stripes h-full rounded-full transition-all"
                                 style={{ width: `${Math.max(4, revising.pct)}%` }}

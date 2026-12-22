@@ -7,7 +7,7 @@ export function SourceBadge({ source, small }: { source: AssetSource; small?: bo
   const b = SOURCE_BADGE[source]
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full bg-white/95 font-bold text-ink/80 shadow-sm ${small ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[10px]'}`}
+      className={`inline-flex items-center gap-1 rounded-full bg-card/95 font-bold text-ink/80 shadow-sm ${small ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[10px]'}`}
       style={{ boxShadow: `inset 0 0 0 1.5px ${b.color}` }}
       title={`Source: ${b.label}`}
     >
@@ -23,7 +23,7 @@ export function Chip({ active, onClick, children, title }: { active?: boolean; o
       onClick={onClick}
       title={title}
       className={`rounded-full border-2 px-3 py-1 text-xs font-bold transition-all active:scale-95 ${
-        active ? 'border-grape bg-grape text-white shadow-[0_2px_0_#5b21b6]' : 'border-ink/10 bg-white text-ink/65 hover:border-grape/50 hover:text-ink'
+        active ? 'border-grape bg-grape text-paper shadow-[0_2px_0_#5b21b6]' : 'border-ink/10 bg-card text-ink/65 hover:border-grape/50 hover:text-ink'
       }`}
     >
       {children}

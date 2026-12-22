@@ -206,7 +206,7 @@ export default function MarketBusiness({ onOpenSettings }: { onOpenSettings: () 
               key={b.id}
               disabled={running}
               onClick={() => { setSel(b.id); setDomain(b.domain); setLive(null); setError(null); setSiteMd(null) }}
-              className={`rounded-full border-2 px-3 py-1 text-xs font-bold ${sel === b.id ? 'border-grape bg-grape text-white' : 'border-ink/10 bg-white text-ink/70 hover:border-grape/50'}`}
+              className={`rounded-full border-2 px-3 py-1 text-xs font-bold ${sel === b.id ? 'border-grape bg-grape text-paper' : 'border-ink/10 bg-card text-ink/70 hover:border-grape/50'}`}
             >
               {b.name || b.domain}
             </button>
@@ -260,7 +260,7 @@ export default function MarketBusiness({ onOpenSettings }: { onOpenSettings: () 
                   {profile.services.length > 0 && (
                     <div className="flex flex-wrap gap-2">
                       {profile.services.map((s, i) => (
-                        <span key={i} title={s.summary + (s.benefits.length ? `\n${s.benefits.join('\n')}` : '')} className="rounded-full border-2 border-ink/10 bg-white px-3 py-1 text-xs font-bold text-ink/70">
+                        <span key={i} title={s.summary + (s.benefits.length ? `\n${s.benefits.join('\n')}` : '')} className="rounded-full border-2 border-ink/10 bg-card px-3 py-1 text-xs font-bold text-ink/70">
                           {s.name}
                         </span>
                       ))}
@@ -553,7 +553,7 @@ function FilmPreview({ run }: { run: MarketRunRecord }) {
       className="group relative block aspect-video w-full overflow-hidden bg-ink/10 disabled:cursor-default"
     >
       {src ? <img src={src} alt="" className="h-full w-full object-contain" /> : <span className="flex h-full w-full items-center justify-center text-3xl opacity-40">{playable ? '🎬' : run.status === 'running' ? '⏳' : '⚠️'}</span>}
-      {playable && <span className="absolute inset-0 flex items-center justify-center bg-ink/0 text-3xl text-white opacity-0 transition group-hover:bg-ink/30 group-hover:opacity-100">▶</span>}
+      {playable && <span className="absolute inset-0 flex items-center justify-center bg-ink/0 text-3xl text-white opacity-0 transition group-hover:bg-black/60 group-hover:opacity-100">▶</span>}
     </button>
   )
 }

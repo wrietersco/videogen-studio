@@ -8,7 +8,7 @@ export function ShapeFrame({ shape, on, scale = 1 }: { shape: VideoShape; on: bo
   return (
     <div className="flex h-9 items-center justify-center" style={{ height: 34 * scale }}>
       <div
-        className={`rounded-[5px] border-2 ${on ? 'border-grape bg-white' : 'border-ink/25 bg-paper'}`}
+        className={`rounded-[5px] border-2 ${on ? 'border-grape bg-card' : 'border-ink/25 bg-paper'}`}
         style={{ width: shape.frame.w * scale, height: shape.frame.h * scale }}
       />
     </div>
@@ -69,7 +69,7 @@ export function ShapePicker({
             <button
               key={a.id}
               onClick={() => onPlatform(a.id, shapeOf(a.id))}
-              className={`rounded-full border-2 px-3 py-1 text-xs font-bold transition-all active:scale-95 ${on ? 'border-grape bg-grape text-white' : 'border-ink/10 bg-white text-ink/70 hover:border-grape/50'}`}
+              className={`rounded-full border-2 px-3 py-1 text-xs font-bold transition-all active:scale-95 ${on ? 'border-grape bg-grape text-paper' : 'border-ink/10 bg-card text-ink/70 hover:border-grape/50'}`}
             >
               {a.emoji} {a.label} <span className={on ? 'text-white/70' : 'text-ink/40'}>{shapeOf(a.id)}</span>
             </button>
@@ -99,7 +99,7 @@ export function TemplateBar({
       {templates.map((t) => {
         const on = active?.id === t.id
         return (
-          <span key={t.id} className={`group inline-flex items-center rounded-full border-2 text-xs font-semibold transition-all ${on ? 'border-grape bg-grape-soft text-grape' : 'border-ink/10 bg-white text-ink/75 hover:border-grape/50'}`}>
+          <span key={t.id} className={`group inline-flex items-center rounded-full border-2 text-xs font-semibold transition-all ${on ? 'border-grape bg-grape-soft text-grape' : 'border-ink/10 bg-card text-ink/75 hover:border-grape/50'}`}>
             <button onClick={() => onPick(on ? null : t)} className="py-1 pl-3 pr-2" title={t.sections.map((s) => s.label).join(' · ')}>
               {t.emoji} {t.name}
             </button>
@@ -167,7 +167,7 @@ export function EnhanceReview({
       {result.note && <div className="mt-2 rounded-xl bg-sunny-soft px-3 py-2 text-xs font-semibold text-ink/70">💡 {result.note}</div>}
       <div className="mt-3 space-y-2">
         {sections.map((s, i) => (
-          <label key={s.label} className="block rounded-xl bg-white p-2.5">
+          <label key={s.label} className="block rounded-xl bg-card p-2.5">
             <div className="flex items-baseline justify-between gap-2">
               <span className="text-xs font-black uppercase tracking-wide text-grape">{s.label}</span>
               <span className="truncate text-[11px] text-ink/40">{s.hint}</span>
@@ -197,7 +197,7 @@ export function EnhanceReview({
         </button>
       </div>
       {saving && (
-        <div className="slide-up mt-3 rounded-xl bg-white p-3">
+        <div className="slide-up mt-3 rounded-xl bg-card p-3">
           <div className="text-sm font-bold">Save the sections (not this idea) to reuse with your next video</div>
           <div className="mt-1 text-[11px] text-ink/50">{sections.map((s) => s.label).join(' · ')}</div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -216,7 +216,7 @@ export function EnhanceReview({
           </div>
           {formatLabel && (
             <label className="mt-2 flex items-center gap-2 text-xs text-ink/65">
-              <input type="checkbox" checked={withFormat} onChange={(e) => setWithFormat(e.target.checked)} className="accent-[#7c3aed]" />
+              <input type="checkbox" checked={withFormat} onChange={(e) => setWithFormat(e.target.checked)} className="accent-grape" />
               Also remember the format: {formatLabel}
             </label>
           )}

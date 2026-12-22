@@ -70,7 +70,7 @@ export default function Updater({ mode }: { mode: 'banner' | 'card' }) {
   const available = info?.available
 
   const action = !available ? null : !info.canInstall ? (
-    <button onClick={() => api.update.openRelease(info.releaseUrl)} className="btn-primary rounded-xl bg-grape px-4 py-2 text-sm font-black text-white">
+    <button onClick={() => api.update.openRelease(info.releaseUrl)} className="btn-primary rounded-xl bg-grape px-4 py-2 text-sm font-black text-paper">
       Open download page
     </button>
   ) : phase === 'downloading' ? (
@@ -83,11 +83,11 @@ export default function Updater({ mode }: { mode: 'banner' | 'card' }) {
       </div>
     </div>
   ) : phase === 'ready' || phase === 'installing' ? (
-    <button disabled={phase === 'installing'} onClick={install} className="rounded-xl bg-mint px-4 py-2 text-sm font-black text-white shadow-[0_3px_0_#0f9d6b] active:translate-y-0.5 disabled:opacity-60">
+    <button disabled={phase === 'installing'} onClick={install} className="rounded-xl bg-mint px-4 py-2 text-sm font-black text-paper shadow-[0_3px_0_#0f9d6b] active:translate-y-0.5 disabled:opacity-60">
       {phase === 'installing' ? 'Restarting…' : '🔄 Restart & update'}
     </button>
   ) : (
-    <button onClick={download} className="rounded-xl bg-grape px-4 py-2 text-sm font-black text-white shadow-[0_3px_0_#5b21b6] active:translate-y-0.5">
+    <button onClick={download} className="rounded-xl bg-grape px-4 py-2 text-sm font-black text-paper shadow-[0_3px_0_#5b21b6] active:translate-y-0.5">
       ⬇️ Update to v{info.latest} ({fmtBytes(info.size)})
     </button>
   )
@@ -114,7 +114,7 @@ export default function Updater({ mode }: { mode: 'banner' | 'card' }) {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-ink/10 bg-white px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-ink/10 bg-card px-4 py-3">
         <div className="text-sm">
           <div className="font-black">VideoGen Studio v{version}</div>
           <div className="text-ink/60">

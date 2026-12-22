@@ -1,35 +1,37 @@
 @import 'tailwindcss';
 
 /*
- * Colour tokens — one bright, friendly palette for every screen.
- * Use them as Tailwind classes: bg-paper, text-ink, border-ink/10, bg-grape, text-berry …
- *   paper   warm cream page background      card   white surfaces
- *   ink     deep plum text (use /60 for helper text, /10 for borders)
- *   grape   primary action + selection      berry  pink accent / gradient partner
- *   sunny   highlights, cost                mint   success      sky  info / progress
- *   coral   errors & stop (friendly red)
+ * Colour tokens — the Snap Kodex design language (snapkodex.com): deep navy,
+ * cyan-to-purple accents, glass panels. Use them as Tailwind classes:
+ *   paper   page background       card   panels and controls
+ *   ink     light text (use /60 for helper text, /10 for borders)
+ *   grape   purple: primary + selection    berry  cyan: accent / gradient partner
+ *   sunny   highlights, cost      mint   success      sky  info / progress
+ *   coral   errors & stop
  */
 @theme {
-  --color-paper: #fff8ef;
-  --color-card: #ffffff;
-  --color-ink: #2b1d4e;
-  --color-grape: #7c3aed;
-  --color-grape-soft: #efe7ff;
-  --color-berry: #ff4f9a;
-  --color-berry-soft: #ffe6f1;
-  --color-sunny: #ffc531;
-  --color-sunny-soft: #fff3cf;
-  --color-mint: #12b886;
-  --color-mint-soft: #dcf8ee;
-  --color-sky: #1fa6f0;
-  --color-sky-soft: #e0f3ff;
-  --color-coral: #f0543c;
-  --color-coral-soft: #ffe8e3;
-  --font-sans: 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
+  --color-paper: #06070a;
+  --color-card: #111624;
+  --color-ink: #eef2ff;
+  --color-grape: #a970f5;
+  --color-grape-soft: #241a3d;
+  --color-berry: #35d4ea;
+  --color-berry-soft: #0e2b36;
+  --color-sunny: #ffc857;
+  --color-sunny-soft: #322812;
+  --color-mint: #46d69a;
+  --color-mint-soft: #10301f;
+  --color-sky: #5ac8fa;
+  --color-sky-soft: #102a3b;
+  --color-coral: #ff7a6b;
+  --color-coral-soft: #361b1a;
+  --font-sans: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
 }
 
 :root {
-  color-scheme: light;
+  color-scheme: dark;
+  --brand-gradient: linear-gradient(120deg, #35d4ea 0%, #6ec6ea 35%, #ab54ec 100%);
 }
 
 html, body, #app {
@@ -41,12 +43,17 @@ html, body, #app {
   overflow: hidden;
 }
 
-/* soft confetti glow behind every page */
+h1, h2, h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.015em;
+}
+
+/* aurora glow behind every page */
 .page-bg {
   background:
-    radial-gradient(600px 300px at 0% 0%, rgba(255, 197, 49, 0.18), transparent 70%),
-    radial-gradient(700px 360px at 100% 0%, rgba(255, 79, 154, 0.12), transparent 70%),
-    radial-gradient(800px 400px at 50% 110%, rgba(124, 58, 237, 0.10), transparent 70%),
+    radial-gradient(700px 380px at 0% 0%, rgba(53, 212, 234, 0.13), transparent 70%),
+    radial-gradient(800px 460px at 100% 0%, rgba(171, 84, 236, 0.18), transparent 70%),
+    radial-gradient(900px 420px at 50% 110%, rgba(64, 76, 190, 0.16), transparent 70%),
     var(--color-paper);
 }
 
@@ -95,7 +102,7 @@ html, body, #app {
   position: absolute;
   inset: 0;
   width: 45%;
-  background: linear-gradient(100deg, transparent, rgba(124, 58, 237, 0.14), transparent);
+  background: linear-gradient(100deg, transparent, rgba(53, 212, 234, 0.14), transparent);
   animation: board-sweep 1.6s ease-in-out infinite;
 }
 
@@ -106,80 +113,87 @@ html, body, #app {
 .progress-stripes {
   background-image:
     repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.28) 0 7px, transparent 7px 14px),
-    linear-gradient(90deg, var(--color-grape), var(--color-berry), var(--color-sunny));
+    var(--brand-gradient);
   background-size: 28px 28px, 100% 100%;
   animation: stripes 0.8s linear infinite;
 }
 
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(43, 29, 78, 0.15); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
-::-webkit-scrollbar-thumb:hover { background: rgba(43, 29, 78, 0.3); background-clip: padding-box; }
+::-webkit-scrollbar-thumb { background: rgba(238, 242, 255, 0.14); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: rgba(238, 242, 255, 0.28); background-clip: padding-box; }
 
-/* ---------- shared playful controls ---------- */
+/* ---------- shared controls ---------- */
 
-/* chunky candy button with a pressable bottom edge */
+/* gradient pill, as on snapkodex.com */
 .btn-primary {
-  border-radius: 0.9rem;
-  padding: 0.55rem 1.05rem;
-  font-size: 0.8rem;
-  font-weight: 800;
-  color: #fff;
-  background: linear-gradient(90deg, var(--color-grape), var(--color-berry));
-  box-shadow: 0 3px 0 #5b21b6, 0 8px 18px -8px rgba(124, 58, 237, 0.6);
-  transition: transform 0.15s, filter 0.15s, opacity 0.15s, box-shadow 0.15s;
-}
-.btn-primary:hover { filter: brightness(1.07); transform: translateY(-1px); }
-.btn-primary:active { transform: translateY(2px); box-shadow: 0 1px 0 #5b21b6; }
-.btn-primary:disabled { cursor: not-allowed; transform: none; filter: none; color: rgba(43, 29, 78, 0.45); background: #e4dbf7; box-shadow: 0 3px 0 #cbbcef; }
-
-.btn-ghost {
-  border-radius: 0.9rem;
-  border: 2px solid rgba(43, 29, 78, 0.12);
-  background: #fff;
-  padding: 0.45rem 0.9rem;
+  border-radius: 999px;
+  padding: 0.55rem 1.15rem;
   font-size: 0.8rem;
   font-weight: 700;
+  color: #0b0d12;
+  background: var(--brand-gradient);
+  box-shadow: 0 0 26px -6px rgba(53, 212, 234, 0.45);
+  transition: transform 0.15s, filter 0.15s, opacity 0.15s, box-shadow 0.15s;
+}
+.btn-primary:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.btn-primary:active { transform: translateY(1px); }
+.btn-primary:disabled { cursor: not-allowed; transform: none; filter: none; color: rgba(238, 242, 255, 0.4); background: #1b2133; box-shadow: none; }
+
+.btn-ghost {
+  border-radius: 999px;
+  border: 1px solid rgba(238, 242, 255, 0.14);
+  background: rgba(14, 18, 30, 0.6);
+  padding: 0.5rem 0.95rem;
+  font-size: 0.8rem;
+  font-weight: 600;
   color: var(--color-ink);
   transition: background 0.15s, transform 0.15s, border-color 0.15s;
 }
-.btn-ghost:hover { border-color: var(--color-grape); background: var(--color-grape-soft); transform: translateY(-1px); }
+.btn-ghost:hover { border-color: rgba(53, 212, 234, 0.45); background: rgba(14, 18, 32, 0.95); transform: translateY(-1px); }
 .btn-ghost:active { transform: scale(0.96); }
 
-/* white rounded surface used for every card / panel */
+/* glass surface used for every card / panel */
 .card {
   border-radius: 1.25rem;
-  background: #fff;
-  border: 2px solid rgba(43, 29, 78, 0.08);
-  box-shadow: 0 2px 0 rgba(43, 29, 78, 0.05), 0 10px 30px -18px rgba(43, 29, 78, 0.35);
+  background: #0e1220;
+  border: 1px solid rgba(238, 242, 255, 0.08);
+  box-shadow: 0 24px 64px -32px rgba(0, 0, 0, 0.7);
 }
 
 /* selectable tile (platform, vibe, model…) */
 .tile {
   border-radius: 1rem;
-  background: #fff;
-  border: 2px solid rgba(43, 29, 78, 0.1);
+  background: rgba(12, 16, 28, 0.7);
+  border: 1px solid rgba(238, 242, 255, 0.09);
   transition: transform 0.15s, border-color 0.15s, background 0.15s, box-shadow 0.15s;
 }
-.tile:hover { border-color: rgba(124, 58, 237, 0.45); transform: translateY(-2px); }
+.tile:hover { border-color: rgba(53, 212, 234, 0.45); transform: translateY(-2px); }
 .tile:active { transform: scale(0.97); }
 .tile-on {
-  border-color: var(--color-grape);
-  background: var(--color-grape-soft);
-  box-shadow: 0 3px 0 var(--color-grape);
+  border-color: var(--color-berry);
+  background: linear-gradient(150deg, rgba(53, 212, 234, 0.14), rgba(171, 84, 236, 0.2));
+  box-shadow: 0 0 24px -8px rgba(53, 212, 234, 0.5);
 }
 
 /* text inputs */
 .field {
   border-radius: 0.8rem;
-  border: 2px solid rgba(43, 29, 78, 0.12);
-  background: #fff;
+  border: 1px solid rgba(238, 242, 255, 0.12);
+  background: rgba(8, 12, 24, 0.75);
   color: var(--color-ink);
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
-.field::placeholder { color: rgba(43, 29, 78, 0.38); }
-.field:focus { border-color: var(--color-grape); box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.15); }
+.field::placeholder { color: rgba(238, 242, 255, 0.36); }
+.field:focus { border-color: var(--color-berry); box-shadow: 0 0 0 3px rgba(53, 212, 234, 0.18); }
+
+/* the current page in the left menu */
+.nav-on {
+  color: var(--color-ink);
+  background: linear-gradient(110deg, rgba(53, 212, 234, 0.16), rgba(171, 84, 236, 0.22));
+  box-shadow: inset 0 0 0 1px rgba(53, 212, 234, 0.3);
+}
 
 /* little numbered step bubble */
 .step-dot {
@@ -190,8 +204,8 @@ html, body, #app {
   justify-content: center;
   border-radius: 999px;
   font-size: 0.8rem;
-  font-weight: 900;
-  color: #fff;
+  font-weight: 700;
+  color: #0b0d12;
 }
 
 @keyframes wiggle {

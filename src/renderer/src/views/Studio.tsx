@@ -343,7 +343,7 @@ export default function Studio({ onOpenEditor, onOpenSettings }: { onOpenEditor:
                           else setRefs((rs) => rs.map((r) => (r.path === d.path ? { ...r, role: d.role } : r)))
                           setDismissed((x) => [...x, d.id])
                         }}
-                        className="rounded-full bg-grape px-2 py-0.5 text-[11px] text-white hover:brightness-110"
+                        className="rounded-full bg-grape px-2 py-0.5 text-[11px] text-paper hover:brightness-110"
                       >
                         Apply
                       </button>
@@ -495,7 +495,7 @@ export default function Studio({ onOpenEditor, onOpenSettings }: { onOpenEditor:
                   key={l.sec}
                   onClick={() => setDuration(l.sec)}
                   className={`rounded-full border-2 px-3.5 py-1 text-sm font-bold transition-all active:scale-95 ${
-                    duration === l.sec ? 'border-grape bg-grape text-white' : 'border-ink/10 bg-white text-ink/70 hover:border-grape/50'
+                    duration === l.sec ? 'border-grape bg-grape text-paper' : 'border-ink/10 bg-card text-ink/70 hover:border-grape/50'
                   }`}
                 >
                   {l.label}
@@ -518,7 +518,7 @@ export default function Studio({ onOpenEditor, onOpenSettings }: { onOpenEditor:
                   step={5}
                   value={duration}
                   onChange={(e) => setDuration(Number(e.target.value))}
-                  className="mt-2 w-full accent-[#7c3aed]"
+                  className="mt-2 w-full accent-grape"
                 />
                 <div className="text-[11px] text-ink/50">Some platforms have a maximum length — we'll trim to fit automatically.</div>
               </div>
@@ -537,7 +537,7 @@ export default function Studio({ onOpenEditor, onOpenSettings }: { onOpenEditor:
                 return (
                   <div
                     key={j.id}
-                    className={`flex items-center gap-1.5 rounded-full border-2 px-3 py-1.5 text-xs font-bold transition-all ${j.id === focus ? 'border-grape bg-grape-soft text-grape' : 'border-ink/10 bg-white text-ink/65 hover:border-ink/25'}`}
+                    className={`flex items-center gap-1.5 rounded-full border-2 px-3 py-1.5 text-xs font-bold transition-all ${j.id === focus ? 'border-grape bg-grape-soft text-grape' : 'border-ink/10 bg-card text-ink/65 hover:border-ink/25'}`}
                   >
                     <button onClick={() => setFocus(j.id)} className="max-w-[220px] truncate" title={ui.title || j.title}>
                       {live && <span className="pulse-dot mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-grape align-middle" />}
@@ -610,7 +610,7 @@ export default function Studio({ onOpenEditor, onOpenSettings }: { onOpenEditor:
                               {running ? <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-grape" /> : <span className="text-[9px] text-ink/40">{s.durationSec}s</span>}
                             </div>
                           )}
-                          <span className="absolute left-1.5 top-1.5 rounded-full bg-white/90 px-1.5 text-[10px] font-black text-ink shadow">{i + 1}</span>
+                          <span className="absolute left-1.5 top-1.5 rounded-full bg-card/90 px-1.5 text-[10px] font-black text-ink shadow">{i + 1}</span>
                           {typeof s.score === 'number' && (
                             <span
                               className={`absolute right-1.5 top-1.5 rounded-full px-1.5 text-[10px] font-black text-white shadow ${s.score >= 7 ? 'bg-mint' : 'bg-sunny !text-ink'}`}
@@ -668,12 +668,12 @@ export default function Studio({ onOpenEditor, onOpenSettings }: { onOpenEditor:
             </section>
           )}
           {/* go! — sticks to the bottom so the main action is always in reach */}
-          <div className="sticky bottom-0 z-10 mt-6 pb-4">
-            <div className="mb-2 grid grid-cols-2 gap-2 rounded-2xl bg-white/90 p-1.5 shadow-sm">
+          <div className="sticky bottom-0 z-10 -mx-2 mt-6 rounded-t-3xl bg-paper px-2 pb-4 pt-2">
+            <div className="mb-2 grid grid-cols-2 gap-2 rounded-2xl bg-card p-1.5 shadow-sm">
               <button
                 onClick={() => (aiOn ? setKind('ai') : window.dispatchEvent(new Event('videogen:sign-in')))}
                 disabled={aiOn && aiLeft === 0}
-                className={`rounded-xl px-3 py-2 text-left text-xs font-bold transition-all disabled:opacity-50 ${!programmatic ? 'bg-grape text-white' : 'text-ink/70 hover:bg-ink/5'}`}
+                className={`rounded-xl px-3 py-2 text-left text-xs font-bold transition-all disabled:opacity-50 ${!programmatic ? 'bg-grape text-paper' : 'text-ink/70 hover:bg-ink/5'}`}
                 title={aiOn ? 'Planned, painted and voiced by AI' : 'Sign in to make AI videos'}
               >
                 ✨ AI video
@@ -683,7 +683,7 @@ export default function Studio({ onOpenEditor, onOpenSettings }: { onOpenEditor:
               </button>
               <button
                 onClick={() => setKind('programmatic')}
-                className={`rounded-xl px-3 py-2 text-left text-xs font-bold transition-all ${programmatic ? 'bg-mint text-white' : 'text-ink/70 hover:bg-ink/5'}`}
+                className={`rounded-xl px-3 py-2 text-left text-xs font-bold transition-all ${programmatic ? 'bg-mint text-paper' : 'text-ink/70 hover:bg-ink/5'}`}
                 title={ownKeys ? 'Never counted: your own writer, code model and media keys make it — world-class scenes, billed only by your providers' : 'Made on your PC from templates and free stock — no AI'}
               >
                 {ownKeys ? '⚙️ Programmatic+' : '⚙️ Programmatic'}
@@ -709,7 +709,7 @@ export default function Studio({ onOpenEditor, onOpenSettings }: { onOpenEditor:
               {starting ? '⏳ Starting…' : activeJobs.length > 0 ? '🎬 Make another video' : '🎬 Make my video'}
             </button>
           </div>
-            <div className="mx-auto mt-2 w-fit rounded-full bg-white/90 px-3 py-1 text-center text-xs text-ink/60 shadow-sm">
+            <div className="mx-auto mt-2 w-fit rounded-full bg-card/90 px-3 py-1 text-center text-xs text-ink/60 shadow-sm">
               {atCap
                 ? '⏳ 3 videos are being made at once — stop one or wait for it to finish'
                 : !prompt.trim()
@@ -736,7 +736,7 @@ export default function Studio({ onOpenEditor, onOpenSettings }: { onOpenEditor:
 
       {/* behind the scenes — only when asked for */}
       {showCrew && started && (
-        <aside className="slide-in-right m-3 ml-0 flex w-[340px] shrink-0 flex-col overflow-hidden rounded-3xl border-2 border-ink/10 bg-white">
+        <aside className="slide-in-right m-3 ml-0 flex w-[340px] shrink-0 flex-col overflow-hidden rounded-3xl border-2 border-ink/10 bg-card">
           <ActivityFeed events={events} running={running} onClose={() => setShowCrew(false)} />
         </aside>
       )}

@@ -88,7 +88,7 @@ function Receipt({ projectId, runId, live, compact }: { projectId?: string | nul
   if (all.length === 0) {
     if (compact) return null
     return (
-      <div className="rounded-2xl border-2 border-ink/10 bg-white p-4 text-xs text-ink/60">
+      <div className="rounded-2xl border-2 border-ink/10 bg-card p-4 text-xs text-ink/60">
         🧾 No paid API calls recorded for this video {live ? 'yet' : '— made with the free engine or before cost tracking existed'}.
       </div>
     )

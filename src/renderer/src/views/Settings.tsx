@@ -241,14 +241,14 @@ export default function Settings() {
         <Section icon="🔑" title="Your AI accounts" hint="Paste a key to connect an account. Keys are encrypted on this PC and only ever sent to that company." tone="amber">
           <div className="space-y-2">
             {KEYS.map((k) => (
-              <div key={k.id} className={`flex flex-wrap items-center gap-3 rounded-2xl border-2 px-4 py-3 transition-colors ${keys?.[k.id] ? 'border-mint/40 bg-mint-soft/50' : 'border-ink/10 bg-white'}`}>
+              <div key={k.id} className={`flex flex-wrap items-center gap-3 rounded-2xl border-2 px-4 py-3 transition-colors ${keys?.[k.id] ? 'border-mint/40 bg-mint-soft/50' : 'border-ink/10 bg-card'}`}>
                 <span className="text-lg">{k.icon}</span>
                 <div className="w-56">
                   <div className="text-sm font-black">{k.label}</div>
                   <div className="text-[11px] text-ink/60">For {k.what}</div>
                   {!keys?.[k.id] && <div className="text-[10px] text-ink/45">Get one: {k.where}</div>}
                 </div>
-                <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${keys?.[k.id] ? 'bg-mint text-white' : 'bg-ink/5 text-ink/50'}`}>
+                <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${keys?.[k.id] ? 'bg-mint text-paper' : 'bg-ink/5 text-ink/50'}`}>
                   {keys?.[k.id] ? '✓ Connected' : 'Not connected'}
                 </span>
                 <input
@@ -419,7 +419,7 @@ export default function Settings() {
                           <span className="text-xs font-black">{label}</span>
                         </label>
                         <div className="mt-1 flex items-center justify-between gap-1">
-                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${connected ? 'bg-mint text-white' : 'bg-ink/5 text-ink/50'}`}>
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${connected ? 'bg-mint text-paper' : 'bg-ink/5 text-ink/50'}`}>
                             {connected ? '✓ Connected' : '🔒 No key yet'}
                           </span>
                           <button

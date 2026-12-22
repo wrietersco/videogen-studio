@@ -97,7 +97,7 @@ export function ImportMapDialog({ flows, testPath, onClose, onImported }: { flow
 
   const bad = load && !load.ok ? load : null
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-6" role="dialog" aria-modal="true" aria-label="Import product map">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" role="dialog" aria-modal="true" aria-label="Import product map">
       <div className="card flex max-h-full w-full max-w-3xl flex-col overflow-hidden">
         <div className="flex items-center gap-3 border-b-2 border-ink/5 px-6 py-4">
           <div className="text-lg font-black">📥 Import a product map</div>
@@ -159,7 +159,7 @@ export function ImportMapDialog({ flows, testPath, onClose, onImported }: { flow
                 <button onClick={() => setPicked(new Set(jobs.map((j) => j.id)))} className="text-xs font-bold text-grape underline">Pick all shown</button>
                 <button onClick={() => setPicked(new Set())} className="text-xs font-bold text-grape underline">Pick none</button>
               </div>
-              <ul className="mt-2 max-h-52 overflow-y-auto rounded-xl border-2 border-ink/5 bg-white" data-testid="map-jobs">
+              <ul className="mt-2 max-h-52 overflow-y-auto rounded-xl border-2 border-ink/5 bg-card" data-testid="map-jobs">
                 {jobs.map((j) => (
                   <li key={j.id} className="flex items-center gap-2 border-b border-ink/5 px-3 py-1.5 text-xs last:border-0">
                     <input type="checkbox" aria-label={`Job ${j.title}`} checked={picked.has(j.id)} onChange={() => toggleJob(j.id)} />
@@ -182,7 +182,7 @@ export function ImportMapDialog({ flows, testPath, onClose, onImported }: { flow
                 {live && (
                   <div className="mt-3" data-testid="live-result">
                     <div className="text-xs font-bold">{live.report.summary}</div>
-                    <ul className="mt-2 max-h-48 overflow-y-auto rounded-lg bg-white text-xs">
+                    <ul className="mt-2 max-h-48 overflow-y-auto rounded-lg bg-card text-xs">
                       {live.report.pages.map((pg) => {
                         const found = pg.controls.filter((c) => c.status === 'found' || c.status === 'found-by-selector').length
                         return (

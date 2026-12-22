@@ -530,9 +530,9 @@ function ProjectView({ id, onBack, onOpenSettings }: { id: string; onBack: () =>
                       {posters[c.id] && <img src={posters[c.id]} alt="" className="h-full w-full object-cover" />}
                       <span className="absolute bottom-1 right-1 rounded bg-black/65 px-1 text-[10px] font-bold text-white">{fmtClock(c.durationSec)}</span>
                       <span className="absolute left-1 top-1 flex gap-0.5 text-[10px]">
-                        {c.watched && <span className="rounded bg-white/90 px-1">👁️</span>}
-                        {c.hasAudio && c.listened && c.transcript?.length ? <span className="rounded bg-white/90 px-1">👂</span> : null}
-                        {!c.hasAudio && <span className="rounded bg-white/90 px-1">🔇</span>}
+                        {c.watched && <span className="rounded bg-card/90 px-1">👁️</span>}
+                        {c.hasAudio && c.listened && c.transcript?.length ? <span className="rounded bg-card/90 px-1">👂</span> : null}
+                        {!c.hasAudio && <span className="rounded bg-card/90 px-1">🔇</span>}
                       </span>
                     </div>
                     <div className="truncate px-1.5 py-1 text-[10px] font-semibold text-ink/70">{c.name}</div>
@@ -557,7 +557,7 @@ function ProjectView({ id, onBack, onOpenSettings }: { id: string; onBack: () =>
               </p>
               {job === 'understand' && progress ? (
                 <div className="mt-3">
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-white">
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-card">
                     <div className="progress-stripes h-full rounded-full transition-all" style={{ width: `${progress.total ? Math.max(5, (progress.done / progress.total) * 100) : 8}%` }} />
                   </div>
                   <div className="mt-1 flex justify-between text-xs text-ink/55">
@@ -900,7 +900,7 @@ function ProjectView({ id, onBack, onOpenSettings }: { id: string; onBack: () =>
             </div>
             <div className="mt-3 space-y-2">
               {madeList.map((made) => (
-                <div key={made.id} className="flex flex-wrap items-center gap-3 rounded-xl bg-white/70 px-3 py-2">
+                <div key={made.id} className="flex flex-wrap items-center gap-3 rounded-xl bg-card/70 px-3 py-2">
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-bold">{made.title}</div>
                     <div className="truncate text-xs text-ink/55">
@@ -1115,7 +1115,7 @@ function PlanReview({
                   ))}
                 </select>
                 {i > 0 && (
-                  <button onClick={() => patch(i, { transition: s.transition === 'fade' ? 'cut' : 'fade' })} className={`rounded-full border-2 px-2 py-0.5 text-[11px] font-bold ${s.transition === 'fade' ? 'border-sky bg-sky-soft' : 'border-ink/15 bg-white text-ink/50'}`}>
+                  <button onClick={() => patch(i, { transition: s.transition === 'fade' ? 'cut' : 'fade' })} className={`rounded-full border-2 px-2 py-0.5 text-[11px] font-bold ${s.transition === 'fade' ? 'border-sky bg-sky-soft' : 'border-ink/15 bg-card text-ink/50'}`}>
                     {s.transition === 'fade' ? '🌫️ Fade' : '✂️ Cut'}
                   </button>
                 )}
@@ -1163,13 +1163,13 @@ function PlanReview({
               <button
                 onClick={() => patch(i, { keepAudio: !s.keepAudio })}
                 disabled={!clip?.hasAudio}
-                className={`rounded-full border-2 px-2 py-0.5 text-[11px] font-bold ${s.keepAudio ? 'border-mint bg-mint-soft' : 'border-ink/15 bg-white text-ink/50'} disabled:opacity-40`}
+                className={`rounded-full border-2 px-2 py-0.5 text-[11px] font-bold ${s.keepAudio ? 'border-mint bg-mint-soft' : 'border-ink/15 bg-card text-ink/50'} disabled:opacity-40`}
                 title={clip?.hasAudio ? 'Keep or mute this clip’s own sound' : 'This clip has no sound'}
               >
                 {s.keepAudio ? '🔊 Sound' : '🔇 Muted'}
               </button>
               {i > 0 && (
-                <button onClick={() => patch(i, { transition: s.transition === 'fade' ? 'cut' : 'fade' })} className={`rounded-full border-2 px-2 py-0.5 text-[11px] font-bold ${s.transition === 'fade' ? 'border-sky bg-sky-soft' : 'border-ink/15 bg-white text-ink/50'}`} title="How this part joins the one before">
+                <button onClick={() => patch(i, { transition: s.transition === 'fade' ? 'cut' : 'fade' })} className={`rounded-full border-2 px-2 py-0.5 text-[11px] font-bold ${s.transition === 'fade' ? 'border-sky bg-sky-soft' : 'border-ink/15 bg-card text-ink/50'}`} title="How this part joins the one before">
                   {s.transition === 'fade' ? '🌫️ Fade' : '✂️ Cut'}
                 </button>
               )}
@@ -1235,7 +1235,7 @@ function PlanReview({
           </select>
         </label>
         <label className="flex items-center gap-1.5 text-xs font-semibold">
-          <input type="checkbox" checked={plan.fadeInOut} onChange={(e) => setPlan((p) => ({ ...p, fadeInOut: e.target.checked }))} className="accent-[#7c3aed]" />
+          <input type="checkbox" checked={plan.fadeInOut} onChange={(e) => setPlan((p) => ({ ...p, fadeInOut: e.target.checked }))} className="accent-grape" />
           Fade in &amp; out
         </label>
       </div>
@@ -1260,7 +1260,7 @@ function PlanReview({
         <div>
           <div className="flex items-center gap-2 text-xs font-bold">
             🏷️ Titles on screen
-            <button onClick={addTitle} className="rounded-full border-2 border-sunny bg-white px-2 py-0.5 text-[11px] font-bold hover:bg-sunny-soft">
+            <button onClick={addTitle} className="rounded-full border-2 border-sunny bg-card px-2 py-0.5 text-[11px] font-bold hover:bg-sunny-soft">
               + Add a title
             </button>
           </div>
@@ -1309,7 +1309,7 @@ function PlanReview({
             <span className="font-normal text-ink/45">{plan.overlays.length}/6</span>
           </div>
           {plan.overlays.map((o, i) => (
-            <div key={o.id || `ov-${i}`} className="mt-1.5 flex flex-wrap items-center gap-2 rounded-xl bg-white px-2 py-1.5" title={o.why}>
+            <div key={o.id || `ov-${i}`} className="mt-1.5 flex flex-wrap items-center gap-2 rounded-xl bg-card px-2 py-1.5" title={o.why}>
               <span className="text-xs font-bold">{EFFECT_META[o.effect]}</span>
               <label className="text-[11px] font-semibold text-ink/55">
                 from
@@ -1372,7 +1372,7 @@ function StepTitle({ n, color, title }: { n: number; color: string; title: strin
 
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button onClick={onClick} className={`rounded-full border-2 px-3.5 py-1 text-sm font-bold transition-all active:scale-95 ${on ? 'border-grape bg-grape text-white' : 'border-ink/10 bg-white text-ink/70 hover:border-grape/50'}`}>
+    <button onClick={onClick} className={`rounded-full border-2 px-3.5 py-1 text-sm font-bold transition-all active:scale-95 ${on ? 'border-grape bg-grape text-paper' : 'border-ink/10 bg-card text-ink/70 hover:border-grape/50'}`}>
       {children}
     </button>
   )

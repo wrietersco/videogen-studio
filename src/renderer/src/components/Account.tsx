@@ -35,9 +35,9 @@ export function useAccount(): [AccountState | null, (s: AccountState) => void] {
 
 const PLAN_STYLE: Record<PlanId, { icon: string; ring: string; chip: string }> = {
   free: { icon: '🌱', ring: 'border-ink/10', chip: 'bg-ink/5 text-ink/70' },
-  plus: { icon: '⭐', ring: 'border-sky/50', chip: 'bg-sky text-white' },
-  pro: { icon: '🚀', ring: 'border-grape/60', chip: 'bg-grape text-white' },
-  ultra: { icon: '👑', ring: 'border-berry/60', chip: 'bg-berry text-white' }
+  plus: { icon: '⭐', ring: 'border-sky/50', chip: 'bg-sky text-paper' },
+  pro: { icon: '🚀', ring: 'border-grape/60', chip: 'bg-grape text-paper' },
+  ultra: { icon: '👑', ring: 'border-berry/60', chip: 'bg-berry text-paper' }
 }
 
 // ---------------- the plan (Settings) ----------------
@@ -175,7 +175,7 @@ export function PlanPanel({ status, onChange }: { status: AccountState; onChange
       )}
       {ent && !ent.aiAllowed && status.emailVerified && <div className="rounded-xl bg-coral-soft px-3 py-2 text-xs font-semibold text-coral">{ent.aiBlockedReason}</div>}
 
-      <div data-agent-human className="rounded-2xl border-2 border-ink/10 bg-white p-4">
+      <div data-agent-human className="rounded-2xl border-2 border-ink/10 bg-card p-4">
         <div className="text-sm font-black">🔑 Licence key</div>
         {view?.license ? (
           <div className="mt-1 flex flex-wrap items-center gap-3 text-xs">
@@ -236,11 +236,11 @@ export function PlanPanel({ status, onChange }: { status: AccountState; onChange
                 <div className="flex items-center justify-between rounded-xl bg-ink/5 px-3 py-1 text-xs font-bold">
                   <span>Seats</span>
                   <span className="flex items-center gap-2">
-                    <button aria-label="Fewer seats" className="h-6 w-6 rounded-full bg-white font-black shadow-sm disabled:opacity-40" disabled={seats <= 1} onClick={() => setSeats(clampSeats(seats - 1))}>
+                    <button aria-label="Fewer seats" className="h-6 w-6 rounded-full bg-card font-black shadow-sm disabled:opacity-40" disabled={seats <= 1} onClick={() => setSeats(clampSeats(seats - 1))}>
                       -
                     </button>
                     <span className="w-5 text-center text-sm font-black">{seats}</span>
-                    <button aria-label="More seats" className="h-6 w-6 rounded-full bg-white font-black shadow-sm" onClick={() => setSeats(clampSeats(seats + 1))}>
+                    <button aria-label="More seats" className="h-6 w-6 rounded-full bg-card font-black shadow-sm" onClick={() => setSeats(clampSeats(seats + 1))}>
                       +
                     </button>
                   </span>
@@ -283,7 +283,7 @@ export function PlanBadge({ status, onClick }: { status: AccountState | null; on
   const ent = status.view?.entitlements
   const text = !status.signedIn ? 'Sign in' : !ent ? '…' : ent.usage.aiVideosLeft === null ? `${ent.label} · unlimited AI` : `${ent.label} · ${ent.usage.aiVideosLeft} AI left`
   return (
-    <button onClick={onClick} title="Your plan" className={`mr-2 rounded-full px-3 py-1 text-xs font-black ${ent ? PLAN_STYLE[ent.plan].chip : 'bg-grape text-white'}`}>
+    <button onClick={onClick} title="Your plan" className={`mr-2 rounded-full px-3 py-1 text-xs font-black ${ent ? PLAN_STYLE[ent.plan].chip : 'bg-grape text-paper'}`}>
       {ent ? PLAN_STYLE[ent.plan].icon : '👤'} {text}
     </button>
   )
@@ -316,7 +316,7 @@ export function ContactUs() {
   }
 
   return (
-    <div className="rounded-2xl border-2 border-ink/10 bg-white p-4">
+    <div className="rounded-2xl border-2 border-ink/10 bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-sm font-black">✉️ Contact us</div>
         {!open && (

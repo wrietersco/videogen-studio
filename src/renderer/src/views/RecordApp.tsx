@@ -450,7 +450,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
         {live?.rehearsal?.open && !live.result && <RehearsalPanel rehearsal={live.rehearsal} />}
         <div className="mt-3 flex gap-1" role="tablist">
           {([['setup', 'Setup'], ['route', 'Route'], ['videos', `Videos${myRuns.length ? ` (${myRuns.length})` : ''}`]] as const).map(([id, label]) => (
-            <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`rounded-full border-2 px-4 py-1 text-xs font-bold ${tab === id ? 'border-ink bg-ink text-white' : 'border-ink/10 bg-white text-ink/65 hover:border-ink/30'}`}>{label}</button>
+            <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`rounded-full border-2 px-4 py-1 text-xs font-bold ${tab === id ? 'border-ink bg-ink text-paper' : 'border-ink/10 bg-card text-ink/65 hover:border-ink/30'}`}>{label}</button>
           ))}
         </div>
 
@@ -494,7 +494,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
           <Section icon="🔑" title="Signing in" hint="Your password is kept on this computer, sealed with your Windows account, and is never sent to an AI.">
             <div className="flex flex-wrap gap-2">
               {([['saved', 'Use a saved login'], ['profile', 'Sign in with Google (once)'], ['self', "I'll sign in myself"], ['none', 'No sign-in needed']] as const).map(([id, label]) => (
-                <button key={id} onClick={() => set('signIn', id)} className={`rounded-full border-2 px-3 py-1 text-xs font-bold ${form.signIn === id ? 'border-grape bg-grape text-white' : 'border-ink/10 bg-white text-ink/65 hover:border-grape/50'}`}>
+                <button key={id} onClick={() => set('signIn', id)} className={`rounded-full border-2 px-3 py-1 text-xs font-bold ${form.signIn === id ? 'border-grape bg-grape text-paper' : 'border-ink/10 bg-card text-ink/65 hover:border-grape/50'}`}>
                   {label}
                 </button>
               ))}
@@ -531,7 +531,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
           <Section icon="🧭" title="How much to explore" hint="Exploring is not the same as recording: the video shows the best moments. Steps you type are always shown in full, results included.">
             <div className="flex flex-wrap gap-2">
               {(Object.keys(DEPTH_LABELS) as Depth[]).map((d) => (
-                <button key={d} onClick={() => set('depth', d)} title={DEPTH_LABELS[d].hint} className={`rounded-full border-2 px-3 py-1 text-xs font-bold ${form.depth === d ? 'border-grape bg-grape text-white' : 'border-ink/10 bg-white text-ink/65 hover:border-grape/50'}`}>
+                <button key={d} onClick={() => set('depth', d)} title={DEPTH_LABELS[d].hint} className={`rounded-full border-2 px-3 py-1 text-xs font-bold ${form.depth === d ? 'border-grape bg-grape text-paper' : 'border-ink/10 bg-card text-ink/65 hover:border-grape/50'}`}>
                   {DEPTH_LABELS[d].label}
                 </button>
               ))}
@@ -542,7 +542,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
           <Section icon="🎬" title="Kind of video">
             <div className="flex flex-wrap gap-2">
               {([['walkthrough', 'Walkthrough'], ['launch', 'Launch film']] as const).map(([id, label]) => (
-                <button key={id} onClick={() => set('mode', id)} className={`rounded-full border-2 px-3 py-1 text-xs font-bold ${form.mode === id ? 'border-grape bg-grape text-white' : 'border-ink/10 bg-white text-ink/65 hover:border-grape/50'}`}>
+                <button key={id} onClick={() => set('mode', id)} className={`rounded-full border-2 px-3 py-1 text-xs font-bold ${form.mode === id ? 'border-grape bg-grape text-paper' : 'border-ink/10 bg-card text-ink/65 hover:border-grape/50'}`}>
                   {label}
                 </button>
               ))}
@@ -567,7 +567,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
           <Section icon="🏷️" title="Branding" hint="Whose logo and colours the video wears: the cards of a launch film and the backdrop around the app.">
             <div className="flex flex-wrap gap-2">
               {([['none', 'None'], ['site', "The website's own"], ['kit', 'One of my brand kits']] as const).map(([id, label]) => (
-                <button key={id} onClick={() => set('brandSource', id)} className={`rounded-full border-2 px-3 py-1 text-xs font-bold ${form.brandSource === id ? 'border-grape bg-grape text-white' : 'border-ink/10 bg-white text-ink/65 hover:border-grape/50'}`}>
+                <button key={id} onClick={() => set('brandSource', id)} className={`rounded-full border-2 px-3 py-1 text-xs font-bold ${form.brandSource === id ? 'border-grape bg-grape text-paper' : 'border-ink/10 bg-card text-ink/65 hover:border-grape/50'}`}>
                   {label}
                 </button>
               ))}
@@ -592,12 +592,12 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
               <button onClick={() => pickStyle('images')} disabled={form.styleImages.length >= 3} className="btn-ghost !px-3 !py-1 !text-xs">🖼️ Add pictures</button>
               <button onClick={() => pickStyle('video')} className="btn-ghost !px-3 !py-1 !text-xs">🎞️ Pick a video</button>
               {form.styleImages.map((f) => (
-                <span key={f} className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-ink/70">
+                <span key={f} className="rounded-full bg-card px-3 py-1 text-xs font-semibold text-ink/70">
                   {f.split(/[\\/]/).pop()} <button aria-label={`Remove ${f}`} onClick={() => set('styleImages', form.styleImages.filter((x) => x !== f))} className="ml-1 text-ink/40">×</button>
                 </span>
               ))}
               {form.styleVideo && (
-                <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-ink/70">
+                <span className="rounded-full bg-card px-3 py-1 text-xs font-semibold text-ink/70">
                   🎞️ {form.styleVideo.split(/[\\/]/).pop()} <button aria-label="Remove the video" onClick={() => set('styleVideo', '')} className="ml-1 text-ink/40">×</button>
                 </span>
               )}
@@ -622,7 +622,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
               {form.styleLinks.length > 0 && (
                 <ul className="mt-2 space-y-1.5">
                   {form.styleLinks.map((u, i) => (
-                    <li key={u} className="flex items-center justify-between gap-2 rounded-xl bg-white px-3 py-1.5 text-xs font-semibold text-ink/70">
+                    <li key={u} className="flex items-center justify-between gap-2 rounded-xl bg-card px-3 py-1.5 text-xs font-semibold text-ink/70">
                       <span className="truncate" title={u}>{i + 1}. {u.replace('https://www.', '')}</span>
                       <button aria-label={`Remove link ${i + 1}`} onClick={() => set('styleLinks', form.styleLinks.filter((x) => x !== u))} className="shrink-0 text-ink/40 hover:text-berry">✕</button>
                     </li>
@@ -669,7 +669,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
                 ['noSettings', "Don't change settings or passwords", 'Settings, passwords and accounts stay as they are.'],
                 ['privacyMode', 'Hide personal data in tables and lists', 'Blurs table cells, fields, charts and emails or phone numbers on screen.']
               ] as Array<[Exclude<keyof AppChecks, 'allowPost'>, string, string]>).map(([k, label, hint]) => (
-                <label key={k} className="flex items-start gap-2 rounded-xl border-2 border-ink/5 bg-white px-3 py-2 text-sm">
+                <label key={k} className="flex items-start gap-2 rounded-xl border-2 border-ink/5 bg-card px-3 py-2 text-sm">
                   <input type="checkbox" className="mt-1" checked={form.checks[k]} onChange={(e) => setCheck(k, e.target.checked)} />
                   <span>
                     <span className="font-bold">{label}</span>
@@ -697,7 +697,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
                 </button>
               ))}
             </div>
-            {form.voiceMode !== 'own' && projectVoice && <div className="mt-3 rounded-xl bg-white px-3 py-2 text-xs text-ink/70"><span className="font-bold">Project voice: </span>{projectVoice.length > 280 ? `${projectVoice.slice(0, 280)}…` : projectVoice}</div>}
+            {form.voiceMode !== 'own' && projectVoice && <div className="mt-3 rounded-xl bg-card px-3 py-2 text-xs text-ink/70"><span className="font-bold">Project voice: </span>{projectVoice.length > 280 ? `${projectVoice.slice(0, 280)}…` : projectVoice}</div>}
             {form.voiceMode === 'project+notes' && (
               <textarea aria-label="Voice notes for this flow" value={form.voiceNotes} onChange={(e) => set('voiceNotes', e.target.value)} rows={2} maxLength={2000} placeholder="e.g. A little slower here, and warmer." className="field mt-3 w-full px-4 py-2.5 text-sm" />
             )}
@@ -721,7 +721,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
                 Use Gemini AI music <span className="text-xs text-ink/50">(one track scored to this video, about $0.08; the engine picks the style, and the free built-in score plays if it fails)</span>
               </span>
             </label>
-            <div className="mt-3 rounded-xl border-2 border-ink/5 bg-white px-3 py-2">
+            <div className="mt-3 rounded-xl border-2 border-ink/5 bg-card px-3 py-2">
               <div className="text-sm font-bold">When the video needs a choice of AI models</div>
               <div className="mt-1.5 grid gap-2 md:grid-cols-2">
                 {([['ask', 'Ask me before choosing models (recommended)', 'You see a few plain choices, with the best one picked for you.'], ['autopilot', 'Autopilot: decide for me and tell me after', 'It picks the best option itself and lists what it chose in the log.']] as const).map(([id, label, hint]) => (
@@ -804,7 +804,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
                           void refresh()
                         }}
                         title="Removes the video, its notes and its history from this computer. Only its cost stays in your totals."
-                        className="rounded-xl bg-coral px-2.5 py-1 text-xs font-bold text-white"
+                        className="rounded-xl bg-coral px-2.5 py-1 text-xs font-bold text-paper"
                       >
                         Delete everything
                       </button>
@@ -859,7 +859,7 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
 
       {importing && <ImportMapDialog flows={flows} testPath={(window as unknown as { __vgTestMap?: string }).__vgTestMap} onClose={() => setImporting(false)} onImported={() => { void refresh() }} />}
       {dupFor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-6" role="dialog" aria-modal="true" aria-label="Duplicate">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" role="dialog" aria-modal="true" aria-label="Duplicate">
           <div className="card w-full max-w-md p-6">
             <div className="text-lg font-black">Duplicate {dupFor.length === 1 ? 'this flow' : `${dupFor.length} flows`}</div>
             <div className="mt-1 text-sm text-ink/60">The copy keeps the settings and the saved sign-in, but none of the videos. It is named “… (copy)”.</div>
@@ -874,13 +874,13 @@ export default function RecordApp({ onOpenSettings }: { onOpenSettings: () => vo
         </div>
       )}
       {deleteFor && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-6" role="dialog" aria-modal="true" aria-label="Delete flows">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6" role="dialog" aria-modal="true" aria-label="Delete flows">
           <div className="card w-full max-w-md p-6">
             <div className="text-lg font-black">Delete {deleteFor.length === 1 ? `“${apps.find((a) => a.id === deleteFor[0])?.name ?? 'this flow'}”` : `${deleteFor.length} flows`}?</div>
             <div className="mt-1 text-sm text-ink/60">This removes the flow{deleteFor.length === 1 ? '' : 's'}, the saved login and every video made from {deleteFor.length === 1 ? 'it' : 'them'}. It cannot be undone.</div>
             <div className="mt-5 flex justify-end gap-2">
               <button onClick={() => setDeleteFor(null)} className="btn-ghost !py-2 !text-sm">Keep {deleteFor.length === 1 ? 'it' : 'them'}</button>
-              <button onClick={() => void removeThem(deleteFor)} className="rounded-xl bg-coral px-5 py-2 text-sm font-bold text-white">Delete</button>
+              <button onClick={() => void removeThem(deleteFor)} className="rounded-xl bg-coral px-5 py-2 text-sm font-bold text-paper">Delete</button>
             </div>
           </div>
         </div>
@@ -911,8 +911,8 @@ function RunPreview({ run }: { run: RunRecord }) {
       {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : <span className="flex h-full w-full items-center justify-center text-3xl opacity-40">{playable ? '🎬' : run.status === 'running' ? '⏳' : '⚠️'}</span>}
       {playable && (
         <>
-          <span className="absolute inset-0 flex items-center justify-center bg-ink/0 text-3xl text-white opacity-0 transition group-hover:bg-ink/30 group-hover:opacity-100">▶</span>
-          {run.durationSec ? <span className="absolute bottom-1.5 right-1.5 rounded-md bg-ink/75 px-1.5 py-0.5 text-[11px] font-bold text-white">{fmtDur(run.durationSec)}</span> : null}
+          <span className="absolute inset-0 flex items-center justify-center bg-ink/0 text-3xl text-white opacity-0 transition group-hover:bg-black/60 group-hover:opacity-100">▶</span>
+          {run.durationSec ? <span className="absolute bottom-1.5 right-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[11px] font-bold text-white">{fmtDur(run.durationSec)}</span> : null}
         </>
       )}
     </button>
@@ -945,7 +945,7 @@ const reviseHint = (editable?: boolean): string =>
 function LeftOutSteps({ run, disabled, onOpen }: { run: RunRecord; disabled: boolean; onOpen: (runId: string, stepId: string) => void }) {
   if (!run.leftOut?.length) return null
   return (
-    <div className="mt-2 rounded-xl border-2 border-coral/30 bg-white px-3 py-2 text-xs text-ink" aria-label="Steps left out">
+    <div className="mt-2 rounded-xl border-2 border-coral/30 bg-card px-3 py-2 text-xs text-ink" aria-label="Steps left out">
       <div className="font-bold">Steps left out of this video</div>
       <ul className="mt-1 space-y-1.5">
         {run.leftOut.map((s) => (
@@ -1069,7 +1069,7 @@ function ReviewPanel({ beats, advisory, notes, onAnswered }: { beats: ReviewBeat
       {advisory.length > 0 && <div className="mt-2 rounded-lg bg-sunny-soft px-3 py-2 text-xs">These rules cannot be checked automatically, so please confirm each step stays in scope: {advisory.join(' | ')}</div>}
       <div className="mt-3 space-y-2">
         {beats.map((b) => (
-          <div key={b.beat} className={`rounded-lg bg-white px-3 py-2 ${removed.includes(b.beat) ? 'opacity-40' : ''}`}>
+          <div key={b.beat} className={`rounded-lg bg-card px-3 py-2 ${removed.includes(b.beat) ? 'opacity-40' : ''}`}>
             <div className="flex items-center gap-2">
               <span className="text-xs font-black">{b.chapter}</span>
               <span className="text-[10px] uppercase text-ink/40">{b.kind}</span>

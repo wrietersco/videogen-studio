@@ -88,7 +88,7 @@ export function OutputFolderPanel({ workspaceId, folder }: { workspaceId: string
                   data-testid={`output-tab-${t}`}
                   aria-selected={tool === t}
                   onClick={() => setTool(t)}
-                  className={`rounded-full px-3 py-1 text-xs font-bold ${tool === t ? 'bg-grape text-white' : 'bg-ink/5 text-ink/70 hover:bg-ink/10'}`}
+                  className={`rounded-full px-3 py-1 text-xs font-bold ${tool === t ? 'bg-grape text-paper' : 'bg-ink/5 text-ink/70 hover:bg-ink/10'}`}
                 >
                   {OUTPUT_FOLDERS[t]}
                   {n > 0 && <span className="ml-1 opacity-70">{n}</span>}
