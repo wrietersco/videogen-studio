@@ -325,6 +325,28 @@ describe('custom scene authoring', () => {
     expect(result.customScenes[0].sceneId).toBe(spec.scenes[0].id)
     expect(readFileSync(join(project.dir, 'index.html'), 'utf8')).toContain('data-kind="custom-vector"')
   })
+  it('sends looping motion evidence and matching closeups to the visual reviewer', async () => {
+    const spec = await new Planner(new MockProvider()).plan({ userPrompt: 'custom diagram', platform: 'tiktok' })
+    const store = new ProjectStore(mkdtempSync(join(tmpdir(), 'custom-loop-review-')))
+    const project = store.create('custom diagram', 'test')
+    store.saveComposition(project.id, compose(spec, resolve('vendor'), resolve('vendor/fonts')))
+    const first = join(project.dir, 'loop-first.png'), middle = join(project.dir, 'loop-middle.png')
+    await sharp({ create: { width: 80, height: 80, channels: 3, background: '#aabbcc' } }).png().toFile(first)
+    await sharp({ create: { width: 80, height: 80, channels: 3, background: '#554422' } }).png().toFile(middle)
+    let review: { prompt: string; images?: Array<{ base64: string }> } | undefined
+    const provider = { id: 'openai', generateJSON: async (req: { schemaName: string; prompt: string; images?: Array<{ base64: string }> }) => req.schemaName === 'CustomSceneSelection' ? { sceneIds: [spec.scenes[0].id], reason: 'diagram' } : req.schemaName === 'CodeSceneDecision' ? { useCode: false, reason: 'vector' } : (review = req, { useCandidate: true, score: 9, originalScore: 4, blockingIssue: false, reason: 'clear' }), generateText: async () => svg } as unknown as LLMProvider
+    const orchestrator = new Orchestrator(store, () => provider)
+    let snapshots = 0
+    ;(orchestrator as any).renders = { snapshot: async () => ++snapshots === 1 ? [first, first, first] : [first, middle, first], check: async () => ({ ok: true, errors: [], warnings: [] }) }
+    await (orchestrator as any).runCustomScenes(project.id, spec, 'custom diagram', { clips: [], captions: [] })
+    expect(review).toBeDefined()
+    expect(JSON.parse(review!.prompt).motionEvidence).toContain('between images 4 and 5')
+    expect(JSON.parse(review!.prompt).motionEvidence).toContain('Images 7 and 8')
+    expect(review!.images).toHaveLength(8)
+    const left = await sharp(Buffer.from(review!.images![6].base64, 'base64')).stats()
+    const right = await sharp(Buffer.from(review!.images![7].base64, 'base64')).stats()
+    expect(left.channels[0].mean).toBeGreaterThan(right.channels[0].mean + 40)
+  })
   it('passes the accepted first scene to the next scene author for continuity', async () => {
     const spec = await new Planner(new MockProvider()).plan({ userPrompt: 'coherent logo reveal', platform: 'tiktok' })
     const store = new ProjectStore(mkdtempSync(join(tmpdir(), 'custom-continuity-'))), project = store.create('logo', 'test')
